@@ -791,6 +791,17 @@ const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:
     if(stars>0.){vec3 q=floor(d*300.);float r=fract(sin(dot(q,vec3(12.9898,78.233,37.719)))*43758.5453);c+=vec3(.85,.9,1.)*step(.9972,r)*(.5+fract(r*91.7))*stars*smoothstep(.03,.3,h);}
     gl_FragColor=vec4(c,1.);}`});
 const sky=new THREE.Mesh(new THREE.SphereGeometry(5500,32,16),skyMat);scene.add(sky);
+// photographic cloud band (ChatGPT image on black): brightness becomes opacity, the weather tints it; drifts slowly
+const clouds=(()=>{const u={tC:{value:null},tint:{value:new THREE.Color(1,.86,.74)},amt:{value:.95},t:{value:0}};
+  const m=new THREE.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,fog:false,side:THREE.BackSide,
+    vertexShader:`varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`uniform sampler2D tC;uniform vec3 tint;uniform float amt,t;varying vec2 vU;void main(){vec3 c=texture2D(tC,vec2(vU.x*2.+t,vU.y)).rgb;float l=max(c.r,max(c.g,c.b));
+      float a=smoothstep(.06,.55,l)*amt*smoothstep(0.,.18,vU.y)*smoothstep(1.,.7,vU.y);gl_FragColor=vec4(tint*(.35+.75*l),a);}`});
+  const g=new THREE.CylinderGeometry(5200,5200,2300,48,1,true);g.translate(0,1050,0);
+  const mesh=new THREE.Mesh(g,m);mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=-1;sky.add(mesh);
+  new THREE.TextureLoader().load('texturas/nubes.webp',tx=>{tx.wrapS=THREE.RepeatWrapping;tx.colorSpace=THREE.SRGBColorSpace;u.tC.value=tx;mesh.visible=true;},undefined,()=>{});
+  mesh.onBeforeRender=()=>{u.t.value=performance.now()*.0000025;};
+  return {mesh,u};})();
 let envTex=null;
 function regenEnv(){
   const es=new THREE.Scene(),m=new THREE.Mesh(new THREE.SphereGeometry(100,32,16),skyMat);es.add(m);
@@ -817,9 +828,9 @@ const hemi=new THREE.HemisphereLight('#a9bfe0','#5b4b3c',0.45);scene.add(hemi);
    falling drops drawn on the GPU, less grip for everyone and the sound of rain. The headlight is switched off entirely
    at sunset so phones do not pay for it; changing the weather happens in the menu or at the start, never mid-race. */
 const WX={
-  tarde:{name:'Atardecer',zen:[.16,.27,.48],hor:[1,.63,.42],low:[.62,.44,.38],glow:[1,.62,.32],disc:6,stars:0,fog:'#eea676',f0:260,f1:3300,sun:'#ffd3a3',si:2.7,hs:'#a9bfe0',hg:'#5b4b3c',hi:.45,env:1,grip:1,ai:1,rain:0,lights:0,wet:0},
-  noche:{name:'Noche',zen:[.004,.008,.026],hor:[.035,.05,.1],low:[.015,.018,.03],glow:[.22,.28,.45],disc:2.2,stars:1,fog:'#0a0f1c',f0:110,f1:1500,sun:'#9fb3ff',si:.42,hs:'#506090',hg:'#141414',hi:.27,env:.45,grip:1,ai:1,rain:0,lights:1,wet:0},
-  lluvia:{name:'Lluvia',zen:[.3,.33,.37],hor:[.52,.54,.57],low:[.36,.37,.39],glow:[.12,.12,.12],disc:0,stars:0,fog:'#80878f',f0:30,f1:900,sun:'#d5dce4',si:.85,hs:'#b8c2cc',hg:'#454644',hi:.8,env:.8,grip:.82,ai:.92,rain:1,lights:.55,wet:1}};
+  tarde:{name:'Atardecer',clouds:[1,.84,.72],cloudAmt:.92,zen:[.16,.27,.48],hor:[1,.63,.42],low:[.62,.44,.38],glow:[1,.62,.32],disc:6,stars:0,fog:'#eea676',f0:260,f1:3300,sun:'#ffd3a3',si:2.7,hs:'#a9bfe0',hg:'#5b4b3c',hi:.45,env:1,grip:1,ai:1,rain:0,lights:0,wet:0},
+  noche:{name:'Noche',clouds:[.10,.12,.18],cloudAmt:.55,zen:[.004,.008,.026],hor:[.035,.05,.1],low:[.015,.018,.03],glow:[.22,.28,.45],disc:2.2,stars:1,fog:'#0a0f1c',f0:110,f1:1500,sun:'#9fb3ff',si:.42,hs:'#506090',hg:'#141414',hi:.27,env:.45,grip:1,ai:1,rain:0,lights:1,wet:0},
+  lluvia:{name:'Lluvia',clouds:[.52,.55,.58],cloudAmt:1,zen:[.3,.33,.37],hor:[.52,.54,.57],low:[.36,.37,.39],glow:[.12,.12,.12],disc:0,stars:0,fog:'#80878f',f0:30,f1:900,sun:'#d5dce4',si:.85,hs:'#b8c2cc',hg:'#454644',hi:.8,env:.8,grip:.82,ai:.92,rain:1,lights:.55,wet:1}};
 let wxKey='tarde',CW=WX.tarde;
 const headL=new THREE.SpotLight('#fff1d6',0,170,.52,.55,1.25);headL.castShadow=false;headL.visible=false;scene.add(headL,headL.target);
 const rainN=700,rainBox=new THREE.Vector3(70,36,70);
@@ -831,12 +842,13 @@ const rain=(()=>{const g=new THREE.BufferGeometry(),base=new Float32Array(rainN*
       p=mod(p-uC+uBox*.5,uBox)+uC-uBox*.5+off;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
     fragmentShader:`void main(){gl_FragColor=vec4(.82,.86,.9,.4);}`});
   const l=new THREE.LineSegments(g,m);l.frustumCulled=false;l.visible=false;scene.add(l);return l;})();
-let roadMat=null,markMats=[];
-function applyWorldWx(){if(roadMat){roadMat.roughness=CW.wet?.34:.88;roadMat.color.set(CW.wet?'#5f656d':'#ffffff');roadMat.envMapIntensity=CW.wet?1.05:1;roadMat.clearcoat=CW.wet?.55:0;roadMat.clearcoatRoughness=CW.wet?.14:.2;roadMat.needsUpdate=true;}
+let roadMat=null,markMats=[],roadK=1;
+function applyWorldWx(){if(roadMat){roadMat.roughness=CW.wet?.34:.88;roadMat.color.set(CW.wet?'#5f656d':'#ffffff').multiplyScalar(roadK);roadMat.envMapIntensity=CW.wet?1.05:1;roadMat.clearcoat=CW.wet?.55:0;roadMat.clearcoatRoughness=CW.wet?.14:.2;roadMat.needsUpdate=true;}
   for(const m of markMats){m.emissive.set(m.color);m.emissiveIntensity=CW.lights?.22:0;}}
 function applyWeather(k){if(!WX[k])k='tarde';wxKey=k;CW=WX[k];
   skyU.zen.value.setRGB(...CW.zen);skyU.hor.value.setRGB(...CW.hor);skyU.low.value.setRGB(...CW.low);skyU.glow.value.setRGB(...CW.glow);skyU.disc.value=CW.disc;skyU.stars.value=CW.stars;
   scene.fog.color.set(CW.fog);scene.fog.near=CW.f0;scene.fog.far=CW.f1;sun.color.set(CW.sun);sun.intensity=CW.si;hemi.color.set(CW.hs);hemi.groundColor.set(CW.hg);hemi.intensity=CW.hi;
+  clouds.u.tint.value.setRGB(...(CW.clouds||[1,.86,.74]));clouds.u.amt.value=CW.cloudAmt??.95;
   regenEnv();rain.visible=!!CW.rain;headL.visible=!!CW.lights;applyWorldWx();}
 // which weather a race uses: the daily challenge's, the online host's, or the player's own choice
 const raceWx=()=>daily?daily.wx:net.inRace?(net.raceWx||'tarde'):(cfg.wx||'tarde');
@@ -850,11 +862,11 @@ const HALF=12,LIMIT=12.2;
    They only add detail on top of the existing colours: each texture is divided by its own average colour, so the
    landscape keeps its art direction and simply gains real grass, rock, sand and leaves. If they fail to load
    (offline, preview), uOn stays 0 and everything looks exactly as before. */
-const GTEX=(()=>{const L=new THREE.TextureLoader(),out={on:{value:0},list:[]};let pending=0;
-  const mk=(f,mean)=>{pending++;const t=L.load('texturas/'+f,()=>{if(--pending===0)out.on.value=1;},undefined,()=>{});
+const GTEX=(()=>{const L=new THREE.TextureLoader(),out={on:{value:0},list:[],ready:[],whenReady(f){out.on.value?f():out.ready.push(f);}};let pending=0;
+  const mk=(f,mean)=>{pending++;const t=L.load('texturas/'+f,()=>{if(--pending===0){out.on.value=1;out.ready.splice(0).forEach(g=>g());}},undefined,()=>{});
     t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     t.userData.mean=new THREE.Vector3(...mean);out.list.push(t);return t;};
-  out.grass=mk('pasto.webp',[0.1309,0.2515,0.0254]);out.rock=mk('roca-musgo.webp',[0.0603,0.0714,0.0206]);out.sand=mk('arena.webp',[0.2510,0.1831,0.1116]);out.leaf=mk('follaje.webp',[0.0466,0.1209,0.0137]);
+  out.grass=mk('pasto.webp',[0.1309,0.2515,0.0254]);out.rock=mk('roca-musgo.webp',[0.0603,0.0714,0.0206]);out.sand=mk('arena.webp',[0.2510,0.1831,0.1116]);out.leaf=mk('follaje.webp',[0.0466,0.1209,0.0137]);out.asphalt=mk('asfalto.webp',[.05,.05,.05]);
   return out;})();
 // leaves: the instance colour stays, the texture adds real foliage detail (scale = how many times it repeats)
 function leafDetail(mat,scale=2){
@@ -873,6 +885,13 @@ function rockDetail(mat){
         vec3 t=texture2D(tR,p.yz).rgb*w.x+texture2D(tR,p.xz).rgb*w.y+texture2D(tR,p.xy).rgb*w.z;
         diffuseColor.rgb*=mix(vec3(1.),clamp(t/mR,0.,2.4),.9);}`);};
   mat.customProgramCacheKey=()=>'rock-detail-v1';return mat;}
+// tileable ripple normals: integer wave numbers keep the edges seamless
+let _waterN=null;function waterNormals(){if(_waterN){const t=_waterN.clone();t.needsUpdate=true;return t;}const W=256,c=document.createElement('canvas');c.width=c.height=W;const g=c.getContext('2d'),im=g.createImageData(W,W);
+  const waves=[[3,1,.9],[1,4,.7],[5,-2,.45],[-2,7,.35],[8,3,.22],[11,-6,.15],[-9,13,.1]];
+  const h=(x,y)=>{let v=0;for(const[a,b,w]of waves)v+=w*Math.sin(2*Math.PI*(a*x+b*y)/W+a*1.7+b*.9);return v;};
+  for(let y=0;y<W;y++)for(let x=0;x<W;x++){const dx=h(x+1,y)-h(x-1,y),dy=h(x,y+1)-h(x,y-1);const k=(y*W+x)*4;
+    const nx=-dx*1.6,ny=-dy*1.6,l=Math.hypot(nx,ny,1);im.data[k]=(nx/l*.5+.5)*255;im.data[k+1]=(ny/l*.5+.5)*255;im.data[k+2]=(1/l*.5+.5)*255;im.data[k+3]=255;}
+  g.putImageData(im,0,0);_waterN=new THREE.CanvasTexture(c);_waterN.wrapS=_waterN.wrapT=THREE.RepeatWrapping;const t=_waterN.clone();t.needsUpdate=true;return t;}
 // terrain: grass on gentle ground, mossy rock on steep slopes, sand by the sea; two scales break up the tiling
 function groundDetail(mat){
   mat.onBeforeCompile=sh=>{
@@ -946,6 +965,8 @@ function buildWorld(def){
     for(let i=0;i<52000;i++){const v=30+Math.random()*58|0;g.fillStyle=`rgba(${v},${v},${v+4},${.16+Math.random()*.38})`;g.fillRect(Math.random()*w,Math.random()*h,.6+Math.random()*2,.6+Math.random()*2);}
     g.fillStyle='rgba(20,20,22,.18)';for(let i=0;i<6;i++){g.fillRect(w*.22+Math.random()*8,0,10,h);g.fillRect(w*.72+Math.random()*8,0,10,h);}});
   roadMat=new THREE.MeshPhysicalMaterial({map:asphalt,bumpMap:asphalt,bumpScale:.018,roughness:.88,metalness:0,clearcoat:0,clearcoatRoughness:.2,envMapIntensity:1,side:THREE.DoubleSide});ribbon(-HALF,HALF,0.02,0.02,roadMat,{v:0.08});
+  // photographic asphalt (ChatGPT) replaces the drawn one once it has loaded; ~8 m per tile
+  {const rm=roadMat;GTEX.whenReady(()=>{if(roadMat!==rm)return;const t=GTEX.asphalt.clone();t.needsUpdate=true;t.repeat.set(3,12.5/(2*HALF/3));rm.map=t;rm.bumpMap=t;rm.bumpScale=.035;roadK=.58;rm.needsUpdate=true;applyWorldWx();});}
   const gravel=new THREE.MeshStandardMaterial({color:'#6e6457',roughness:1,side:THREE.DoubleSide});
   ribbon(HALF,20,0.02,-1.6,gravel);ribbon(-HALF,-20,0.02,-1.6,gravel);
   markMats=[];const mark=c=>{const m=new THREE.MeshStandardMaterial({color:c,roughness:.6,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});markMats.push(m);return m;};
@@ -996,6 +1017,9 @@ function buildWorld(def){
   const terrain=new THREE.Mesh(tg,groundDetail(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,envMapIntensity:.45})));terrain.receiveShadow=true;world.add(terrain);
   const water=new THREE.Mesh(new THREE.PlaneGeometry(TS,TS).rotateX(-Math.PI/2),new THREE.MeshPhysicalMaterial({color:theme.cr?'#247392':'#2b5c6f',roughness:.08,metalness:.1,envMapIntensity:1.2}));
   water.position.set(center.x,-4.2,center.z);world.add(water);
+  // the sea moves: a tileable ripple normal map drawn once, scrolled every frame (no downloads, one texture)
+  {const n=waterNormals();n.repeat.set(TS/38,TS/38);water.material.normalMap=n;water.material.normalScale.set(.55,.55);water.material.needsUpdate=true;
+    water.onBeforeRender=()=>{const t=performance.now()*.00002;n.offset.set(t,t*.6);};}
   // trees
   {const COUNT=Math.round(2500*QUAL[quality].trees*theme.trees);
     // Tiered spruce silhouettes replace single low-poly cones; still one instanced draw call.
