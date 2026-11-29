@@ -5,7 +5,9 @@
  * Physics and the original fixed-width track ribbon remain unchanged.
  * p[n] = point on the track centre, t[n] tangent, s[n] roadside normal.
  */
-export function addCostaRicaScenery(THREE, world, def, points, tangents, normals, quality) {
+export function addCostaRicaScenery(THREE, world, def, points, tangents, normals, quality, groundAt) {
+  // groundAt(x,z): height of the game's terrain, so tall landmarks stand on the ground instead of the road level
+  const groundY=(x,z,fallback)=>typeof groundAt==='function'?groundAt(x,z):fallback;
   const id=def.theme?.cr;
   if(!['zurqui','costanera','puntarenas','ruta1','ruta2','ruta27'].includes(id))return;
   const N=points.length, hi=quality==='alta'||quality==='cine';
@@ -230,39 +232,64 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     boatGroup.rotation.y+=Math.PI*.5;
     return boatGroup;
   }
+  // Waterfall that pours from a rock face: a cliff and a mountain shoulder behind it, a lip where the water
+  // leaves the rock, a pool with boulders at the foot. It stands on the real terrain and faces the road.
+  const rockNoise=(x,y,z)=>Math.sin(x*1.7+y*.9)*.5+Math.sin(z*2.3-x*.8)*.35+Math.sin(y*2.9+z*1.1)*.25;
+  const rockMass=(w,h,d,seg,mat,amp,taper=.18)=>{
+    const g=new THREE.BoxGeometry(w,h,d,seg,Math.max(2,Math.round(seg*h/w)),Math.max(2,Math.round(seg*d/w)));
+    const p=g.attributes.position;
+    for(let k=0;k<p.count;k++){const x=p.getX(k),y=p.getY(k),z=p.getZ(k);
+      const top=(y+h/2)/h,n=rockNoise(x*.35,y*.35,z*.35);
+      // rounder, narrower towards the top like an eroded bluff
+      p.setX(k,x*(1-taper*top)+n*amp);p.setZ(k,z*(1-taper*.7*top)+n*amp*.8);p.setY(k,y+Math.abs(n)*amp*.6*top);}
+    g.computeVertexNormals();const m=new THREE.Mesh(g,mat);m.castShadow=hi;m.receiveShadow=true;return m;};
   function waterfall(i,side=1,distance=37,height=18){
     const group=new THREE.Group();
-    const cliffMaterial=new THREE.MeshStandardMaterial({color:0x536154,roughness:.97,flatShading:true});
-    for(let k=0;k<4;k++){
-      const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(5.3,0),cliffMaterial);
-      rock.scale.set(1.2,.95+Math.sin(k+2)*.12,.65);rock.position.set((k-1.5)*3.9,height*.68,0);
-      group.add(rock);
-    }
+    const cliffMaterial=new THREE.MeshStandardMaterial({color:0x4f5a4b,roughness:.96,flatShading:true});
+    const mossMaterial=new THREE.MeshStandardMaterial({color:0x3a4a35,roughness:1,flatShading:true});
+    const H=height;
+    // local frame: x along the road, +z towards the road, y up; the rock face is at z≈0
+    const cliff=rockMass(20,H+10,12,hi?9:6,cliffMaterial,1.4,.3);cliff.position.set(0,(H+10)/2-5,-6.2);group.add(cliff);
+    // the forested mountain the stream comes down from: wide at the base, rounded on top
+    const shoulder=rockMass(46,H+24,34,hi?9:6,mossMaterial,3.2,.72);shoulder.position.set(0,(H+24)/2-6,-24);group.add(shoulder);
+    const crest=rockMass(30,H*.6+10,26,hi?7:5,mossMaterial,2.6,.8);crest.position.set(-6,H+16,-34);group.add(crest);
+    for(const sx of[-1,1]){const wing=rockMass(9,H*.75+6,10,4,cliffMaterial,.9);wing.position.set(sx*12.5,(H*.75+6)/2-4,-3.4);wing.rotation.y=sx*.35;group.add(wing);}
+    // the lip: a dark notch the water spills over
+    const lip=new THREE.Mesh(new THREE.BoxGeometry(7,1.4,3.2),new THREE.MeshStandardMaterial({color:0x2b332c,roughness:.9}));
+    lip.position.set(0,H+.4,-.9);group.add(lip);
     const flowMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,
       uniforms:{uT:{value:0}},
-      vertexShader:`varying vec2 vUv;uniform float uT;void main(){vUv=uv;vec3 p=position;p.z+=sin(vUv.y*18.+uT*2.)*.12;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
-      fragmentShader:`varying vec2 vUv;uniform float uT;void main(){float a=sin(vUv.y*48.-uT*6.+sin(vUv.x*26.)*2.);float b=sin(vUv.y*76.-uT*8.-vUv.x*31.);vec3 c=mix(vec3(.13,.42,.53),vec3(.85,.96,1.),.42+.38*a*a);gl_FragColor=vec4(c,.53+.28*a*a+.09*b*b);}`});
+      vertexShader:`varying vec2 vUv;uniform float uT;void main(){vUv=uv;vec3 p=position;p.z+=sin(vUv.y*18.+uT*2.)*.12+(1.-vUv.y)*.9;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+      fragmentShader:`varying vec2 vUv;uniform float uT;void main(){float a=sin(vUv.y*48.-uT*6.+sin(vUv.x*26.)*2.);float b=sin(vUv.y*76.-uT*8.-vUv.x*31.);vec3 c=mix(vec3(.13,.42,.53),vec3(.85,.96,1.),.42+.38*a*a);float edge=smoothstep(0.,.18,vUv.x)*smoothstep(1.,.82,vUv.x);gl_FragColor=vec4(c,(.55+.3*b*b)*edge);}`});
     for(let k=0;k<4;k++){
-      const flow=new THREE.Mesh(new THREE.PlaneGeometry(3.25,height,6,32),flowMat);
-      flow.position.set((k-1.5)*1.35,height*.5,4.35+.1*k);group.add(flow);
+      const flow=new THREE.Mesh(new THREE.PlaneGeometry(1.7,H+.6,4,32),flowMat);
+      flow.position.set((k-1.5)*1.3,H/2+.2,.35+.08*k);group.add(flow);
       flow.onBeforeRender=()=>{flowMat.uniforms.uT.value=performance.now()*.001;};
     }
-    // Instanced spray puffs: one draw call per waterfall, with fewer
-    // particles on mobile. No lights, shadow maps or downloaded textures.
+    // pool and boulders at the foot
+    const pool=new THREE.Mesh(new THREE.CircleGeometry(6.4,hi?28:16).rotateX(-Math.PI/2),mats.aqua);pool.position.set(0,.18,3.6);group.add(pool);
+    for(let k=0;k<(hi?9:6);k++){const a=Math.PI*(.05+.9*k/((hi?9:6)-1));
+      const b=new THREE.Mesh(new THREE.DodecahedronGeometry(.9+.5*Math.abs(Math.sin(k*2.1)),0),cliffMaterial);
+      b.position.set(Math.cos(a)*7.2,.35,3.6+Math.sin(a)*5.6);b.rotation.set(k,k*1.7,0);group.add(b);}
+    // spray
     const sprayMat=new THREE.MeshBasicMaterial({color:0xe0f7ff,transparent:true,opacity:.32,depthWrite:false});
     const sprayCount=hi?7:4;
     const spray=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.73,1),sprayMat,sprayCount);
     const sprayDummy=new THREE.Object3D();
     for(let k=0;k<sprayCount;k++){
       const u=sprayCount===1?0:k/(sprayCount-1);
-      sprayDummy.position.set((u-.5)*6.3,.4,5+Math.sin(k*1.7)*.45);
-      sprayDummy.scale.set(1.5,.4,1);
+      sprayDummy.position.set((u-.5)*5.2,.6,1.4+Math.sin(k*1.7)*.45);
+      sprayDummy.scale.set(1.5,.5,1);
       sprayDummy.updateMatrix();spray.setMatrixAt(k,sprayDummy.matrix);
     }
     spray.instanceMatrix.needsUpdate=true;
     spray.frustumCulled=false;
     group.add(spray);
-    place(group,i,side,distance,.1);
+    // stand on the terrain, facing the road
+    const k=((i%N)+N)%N,p=node(k,side,distance,0),n=normals[k];
+    group.position.set(p.x,groundY(p.x,p.z,p.y)-.4,p.z);
+    group.rotation.y=Math.atan2(-side*n.x,-side*n.z);
+    world.add(group);
   }
   function lighthouse(i){
     const g=new THREE.Group();
@@ -621,6 +648,8 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
       world.add(shelter);
     }
     sign('BOSQUE SECO · GUANACASTE',Math.floor(N*.31),1,24);
+    sign('CAÑAS · BAGACES',Math.floor(N*.12),-1,24);
+    sign('RÍO TEMPISQUE',Math.floor(N*.55),1,24);
     sign('RUTA 1 · LIBERIA',Math.floor(N*.08),1,22);
     sign('INTERAMERICANA NORTE',Math.floor(N*.55),-1,23);
     sign('HACIA GUANACASTE',Math.floor(N*.79),1,23);
@@ -863,13 +892,13 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     world.add(fieldMesh);
     streetlights(0,N,1,80);
     sign('RUTA 27 · CALDERA',Math.floor(N*.08),1,22);
-    sign('SAN JOSE · OROTINA',Math.floor(N*.55),-1,23);
+    sign('SAN JOSÉ · OROTINA',Math.floor(N*.55),-1,23);
     sign('SANTA ANA',Math.floor(N*.28),1,23);
-    sign('ESCAZU',Math.floor(N*.74),-1,23);
-    sign('CIUDAD COLON',Math.floor(N*.42),1,24);
+    sign('ESCAZÚ',Math.floor(N*.74),-1,23);
+    sign('CIUDAD COLÓN',Math.floor(N*.42),1,24);
     // Roadside wayfinding: artistic sequence, not surveyed exit coordinates.
-    sign('SALIDA · GUACHIPELIN',Math.floor(N*.18),-1,25);
-    sign('SALIDA · LA GUACIMA',Math.floor(N*.48),1,25);
+    sign('SALIDA · GUACHIPELÍN',Math.floor(N*.18),-1,25);
+    sign('SALIDA · LA GUÁCIMA',Math.floor(N*.48),1,25);
     sign('ATENAS · OROTINA',Math.floor(N*.67),-1,25);
     sign('CALDERA · PUNTARENAS',Math.floor(N*.89),1,25);
     sign('HACIA CALDERA',Math.floor(N*.93),-1,23);
@@ -881,7 +910,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     const windWhite=new THREE.MeshStandardMaterial({color:0xe6e9e7,metalness:.12,roughness:.53});
     const windDark=new THREE.MeshStandardMaterial({color:0x56656b,metalness:.3,roughness:.62});
     const windCount=hi?15:7;
-    const towerGeo=new THREE.CylinderGeometry(1.1,2.1,44,8);
+    const towerGeo=new THREE.CylinderGeometry(1.1,2.1,48,hi?16:10);towerGeo.translate(0,-2,0);// 4 m footing below ground
     const towerMesh=new THREE.InstancedMesh(towerGeo,windWhite,windCount);
     const hubGeo=new THREE.SphereGeometry(1.6,8,6);
     const hubMesh=new THREE.InstancedMesh(hubGeo,windDark,windCount);
@@ -892,8 +921,11 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     for(let j=0;j<windCount;j++){
       const fraction=.09+.18*(j+.35)/windCount;
       const k=Math.floor(N*fraction),side=j%2?1:-1;
-      const offset=65+24*Math.abs(Math.sin(j*2.8));
-      const p=node(k,side,offset,-.3);
+      // far enough from the road that the whole machine (≈70 m to the blade tip) fits on screen
+      const offset=150+70*Math.abs(Math.sin(j*2.8));
+      const p=node(k,side,offset,0);
+      // stand on the terrain (lowest point under the base so it never floats), not on the road level
+      p.y=Math.min(groundY(p.x,p.z,p.y),groundY(p.x+3,p.z,p.y),groundY(p.x-3,p.z,p.y),groundY(p.x,p.z+3,p.y),groundY(p.x,p.z-3,p.y));
       marker.position.copy(p);marker.position.y+=22;
       marker.rotation.set(0,0,0);marker.scale.set(1,1,1);
       marker.updateMatrix();towerMesh.setMatrixAt(j,marker.matrix);
@@ -1158,12 +1190,12 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
       mesh.castShadow=false;world.add(mesh);
     }
     // Driver-readable roadside identification, not a reproduction of a real sign.
-    sign('PARQUE EOLICO LOS SANTOS',Math.floor(N*.07),1,18);
+    sign('PARQUE EÓLICO LOS SANTOS',Math.floor(N*.07),1,18);
     sign('COOPESANTOS',Math.floor(N*.15),-1,18);
     sign('CASA MATA · LA PAZ',Math.floor(N*.23),1,19);
     sign('RUTA 2 · CERRO DE LA MUERTE',Math.floor(N*.08),1,23);
-    sign('HACIA PEREZ ZELEDON',Math.floor(N*.55),-1,23);
-    sign('PARAMO · ALTA MONTANA',Math.floor(N*.27),1,24);
+    sign('HACIA PÉREZ ZELEDÓN',Math.floor(N*.55),-1,23);
+    sign('PÁRAMO · ALTA MONTAÑA',Math.floor(N*.27),1,24);
     sign('FAUNA SILVESTRE',Math.floor(N*.77),-1,24);
   }
     if(id==='zurqui'){
@@ -1231,10 +1263,12 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
       }
     }
 
-    sign('RUTA 32 · ZURQUI',Math.floor(N*.07),1,20);
+    sign('RUTA 32 · ZURQUÍ',Math.floor(N*.07),1,20);
     sign('PARQUE BRAULIO CARRILLO',Math.floor(N*.46),-1,20);
-    sign('TUNEL ZURQUI',Math.floor(N*.25),1,22);
-    sign('PRECAUCION · FAUNA',Math.floor(N*.79),-1,23);
+    sign('TÚNEL ZURQUÍ',Math.floor(N*.25),1,22);
+    sign('PRECAUCIÓN · FAUNA',Math.floor(N*.79),-1,23);
+    sign('GUÁPILES · LIMÓN',Math.floor(N*.88),1,23);
+    sign('RÍO SUCIO',Math.floor(N*.62),-1,22);
     for(const [f,side,h] of [[.15,-1,18],[.56,1,15],[.70,-1,21]])waterfall(Math.floor(N*f),side,39,h);
     // Open-ended 3D tunnel follows the actual track, approx. 550 m.
     // Double-sided geometry yields a convincing concrete roof interior.
@@ -1510,7 +1544,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
       markers.frustumCulled=false;
       world.add(markers);
     }
-    sign('SALIDA TUNEL ZURQUI',start+count+Math.floor(N*.018),1,22);
+    sign('SALIDA TÚNEL ZURQUÍ',start+count+Math.floor(N*.018),1,22);
     streetlights(0,start-50,1,85);
   } else if(id==='costanera'){
     coastalMangroves();
@@ -1700,13 +1734,15 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     world.add(lookout);
     // Destination names are real; their positions on this arcade loop are illustrative.
     sign('DOMINICAL · UVITA',Math.floor(N*.25),-1,24);
+    sign('P.N. MARINO BALLENA',Math.floor(N*.42),-1,24);
+    sign('OJOCHAL',Math.floor(N*.62),1,24);
     sign('RUTA 34 · HACIA PALMAR NORTE',Math.floor(N*.73),1,24);
     palms(hi?190:85,0,Math.floor(N*.48),1,31);
     palms(hi?140:65,Math.floor(N*.49),N,-1,32);
     roadShore(0,Math.floor(N*.35),1,28,100);
     roadShore(Math.floor(N*.67),N,-1,32,115);
     sign('RUTA 34 · COSTANERA',Math.floor(N*.10),-1,20);
-    sign('COSTA PACIFICA',Math.floor(N*.55),1,20);
+    sign('COSTA PACÍFICA',Math.floor(N*.55),1,20);
     for(let j=0;j<12;j++)kiosk(Math.floor(N*(.40+j*.021)),1,37, j%2?0xdecda8:0xe1bb8a);
     streetlights(Math.floor(N*.34),Math.floor(N*.54),-1,84);
     // Keep boats on the same side as the two modeled sea strips.
@@ -1986,8 +2022,9 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     beachWalkers(hi?18:8);
     // ICT confirms kiosks, local Churchill refreshments and recreational areas
     // along the promenade. Locations below are artistic, not surveyed positions.
-    sign('CHURCHILL Y ARTESANIAS',Math.floor(N*.32),-1,24);
+    sign('CHURCHILL Y ARTESANÍAS',Math.floor(N*.32),-1,24);
     sign('PARQUE Y DEPORTES',Math.floor(N*.88),-1,24);
+    sign('GOLFO DE NICOYA',Math.floor(N*.40),1,24);
     // A lightweight original recreation court beyond the urban roadside.
     // No physics changes, licensed textures or new runtime dependencies.
     const court=new THREE.Group();

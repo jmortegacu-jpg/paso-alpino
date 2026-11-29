@@ -96,6 +96,24 @@ button{font:inherit;color:inherit}
 #count.small{font-size:28px;letter-spacing:.1em;color:var(--muted)}
 #pop{position:fixed;left:50%;top:44%;transform:translate(-50%,0);font-family:var(--f-num);font-weight:800;font-size:clamp(22px,6vw,34px);letter-spacing:.08em;text-transform:uppercase;color:var(--text);text-shadow:0 2px 16px rgba(0,0,0,.65);pointer-events:none;opacity:0;white-space:nowrap}
 #pop.show{animation:pop 1.3s ease-out forwards}
+/* Race messages never cover the road: they sit at the top centre, small and see-through (owner: no text in the way while racing) */
+#alert{top:calc(env(safe-area-inset-top,0px) + 12px);padding:5px 12px;font-size:13px;letter-spacing:.12em;background:rgba(255,75,62,.78)}
+#toast{top:calc(env(safe-area-inset-top,0px) + 46px);max-width:min(360px,calc(100% - 32px));padding:7px 11px;font-size:12.5px;background:rgba(12,18,26,.55)}
+#pop{top:calc(env(safe-area-inset-top,0px) + 44px);font-size:clamp(16px,4.2vw,24px)}
+#toast{top:calc(env(safe-area-inset-top,0px) + 80px)}
+/* landscape phones: the gap between the left panel and the right buttons is the only free strip */
+@media (orientation:landscape) and (max-height:500px){
+  #toast{max-width:min(360px,calc(100% - 2*(env(safe-area-inset-left,0px) + 196px)));font-size:12px;padding:6px 10px}
+  /* the standings list would land on the steering arrows: the big position number already says it */
+  #lap .tower{display:none}#lap #map{display:none}
+  #lap{padding:7px 11px 8px;gap:2px}#lapTime{font-size:20px}
+}
+/* portrait: messages go just under the top panels, above the road */
+/* portrait: the left column holds position and standings, so messages line up on the right, under the buttons, over the sky */
+@media (orientation:portrait){
+  #alert,#toast,#pop{left:auto;right:calc(env(safe-area-inset-right,0px) + 14px);transform:none;text-align:right}
+  #alert{top:calc(env(safe-area-inset-top,0px) + 160px)}#pop{top:calc(env(safe-area-inset-top,0px) + 196px)}
+  #toast{top:calc(env(safe-area-inset-top,0px) + 236px);max-width:calc(100% - 196px);text-align:left}}
 #pop.good{color:var(--ok)}#pop.nitro{color:var(--nitro)}#pop.warn{color:var(--amber)}
 @keyframes pop{0%{opacity:0;transform:translate(-50%,10px) scale(.85)}12%{opacity:1;transform:translate(-50%,0) scale(1.08)}25%{transform:translate(-50%,0) scale(1)}75%{opacity:1}100%{opacity:0;transform:translate(-50%,-12px)}}
 #speedfx{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .35s;background:repeating-conic-gradient(from 0deg at 50% 46%,rgba(255,255,255,0) 0deg 2.6deg,rgba(220,240,255,.28) 2.6deg 3deg);-webkit-mask-image:radial-gradient(circle at 50% 46%,transparent 30%,#000 78%);mask-image:radial-gradient(circle at 50% 46%,transparent 30%,#000 78%)}
@@ -956,7 +974,7 @@ function buildWorld(def){
     fol.count=trunk.count=k;world.add(fol,trunk);}
   // Costa Rica-specific scenery is rebuilt with each circuit; no impact on
   // collision physics, global track length, player controls or netcode.
-  if(theme.cr)addCostaRicaScenery(THREE,world,def,pts,T,S,quality);
+  if(theme.cr)addCostaRicaScenery(THREE,world,def,pts,T,S,quality,heightAt);
   // speed profile the rivals follow: corner speed from curvature, then braking zones before each corner
   trackLen=D[N-1]+pts[N-1].distanceTo(pts[0]);segLen=trackLen/N;VMAX=new Float32Array(N);
   {const w=6;for(let i=0;i<N;i++){const a=T[(i-w+N)%N],b=T[(i+w)%N],la=Math.hypot(a.x,a.z),lb=Math.hypot(b.x,b.z);
