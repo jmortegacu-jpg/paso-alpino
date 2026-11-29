@@ -5,7 +5,8 @@
  * Physics and the original fixed-width track ribbon remain unchanged.
  * p[n] = point on the track centre, t[n] tangent, s[n] roadside normal.
  */
-export function addCostaRicaScenery(THREE, world, def, points, tangents, normals, quality, groundAt) {
+export function addCostaRicaScenery(THREE, world, def, points, tangents, normals, quality, groundAt, detail) {
+  // detail: optional {leafDetail(mat,scale), rockDetail(mat)} from the game, adding the photographic textures
   // groundAt(x,z): height of the game's terrain, so tall landmarks stand on the ground instead of the road level
   const groundY=(x,z,fallback)=>typeof groundAt==='function'?groundAt(x,z):fallback;
   const id=def.theme?.cr;
@@ -28,6 +29,8 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     curb:new THREE.MeshStandardMaterial({color:0xe4dfca,roughness:1}),
     aqua:new THREE.MeshPhysicalMaterial({color:0x226f91,metalness:.14,roughness:.16,envMapIntensity:1.4,transparent:true,opacity:.91,side:THREE.DoubleSide})
   };
+  const D=detail||{};if(D.leafDetail){D.leafDetail(mats.foliage,2);D.leafDetail(mats.palm,2);}if(D.rockDetail)D.rockDetail(mats.stone);
+  const rocky=m=>D.rockDetail?D.rockDetail(m):m;
   const node=(i,side=0,dist=0,height=0)=>{
     const k=((i%N)+N)%N,p=points[k],n=normals[k];
     return new THREE.Vector3(p.x+n.x*side*dist,p.y+height,p.z+n.z*side*dist);
@@ -245,8 +248,8 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     g.computeVertexNormals();const m=new THREE.Mesh(g,mat);m.castShadow=hi;m.receiveShadow=true;return m;};
   function waterfall(i,side=1,distance=37,height=18){
     const group=new THREE.Group();
-    const cliffMaterial=new THREE.MeshStandardMaterial({color:0x4f5a4b,roughness:.96,flatShading:true});
-    const mossMaterial=new THREE.MeshStandardMaterial({color:0x3a4a35,roughness:1,flatShading:true});
+    const cliffMaterial=rocky(new THREE.MeshStandardMaterial({color:0x4f5a4b,roughness:.96,flatShading:true}));
+    const mossMaterial=rocky(new THREE.MeshStandardMaterial({color:0x3a4a35,roughness:1,flatShading:true}));
     const H=height;
     // local frame: x along the road, +z towards the road, y up; the rock face is at z≈0
     const cliff=rockMass(20,H+10,12,hi?9:6,cliffMaterial,1.4,.3);cliff.position.set(0,(H+10)/2-5,-6.2);group.add(cliff);

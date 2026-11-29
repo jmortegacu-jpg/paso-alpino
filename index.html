@@ -846,6 +846,51 @@ const world=new THREE.Group();scene.add(world);
 let trackLen=1,segLen=1,VMAX=new Float32Array(1);
 let pts=[],T=[],S=[],D=new Float32Array(1),N=0,grid=new Map(),CELL=80,center={x:0,z:0},TR=600,theme=PRESETS[0].theme,builtId=null,mapPath=null;
 const HALF=12,LIMIT=12.2;
+/* ---------- photographic ground textures (made with ChatGPT for Paso Alpino, seamless, 512 px, ~90 KB each) ----------
+   They only add detail on top of the existing colours: each texture is divided by its own average colour, so the
+   landscape keeps its art direction and simply gains real grass, rock, sand and leaves. If they fail to load
+   (offline, preview), uOn stays 0 and everything looks exactly as before. */
+const GTEX=(()=>{const L=new THREE.TextureLoader(),out={on:{value:0},list:[]};let pending=0;
+  const mk=(f,mean)=>{pending++;const t=L.load('texturas/'+f,()=>{if(--pending===0)out.on.value=1;},undefined,()=>{});
+    t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    t.userData.mean=new THREE.Vector3(...mean);out.list.push(t);return t;};
+  out.grass=mk('pasto.webp',[0.1309,0.2515,0.0254]);out.rock=mk('roca-musgo.webp',[0.0603,0.0714,0.0206]);out.sand=mk('arena.webp',[0.2510,0.1831,0.1116]);out.leaf=mk('follaje.webp',[0.0466,0.1209,0.0137]);
+  return out;})();
+// leaves: the instance colour stays, the texture adds real foliage detail (scale = how many times it repeats)
+function leafDetail(mat,scale=2){
+  mat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,{gOn:GTEX.on,tL:{value:GTEX.leaf},mL:{value:GTEX.leaf.userData.mean},lS:{value:scale}});
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vLU;').replace('#include <uv_vertex>','#include <uv_vertex>\nvLU=uv;');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float gOn,lS;uniform sampler2D tL;uniform vec3 mL;varying vec2 vLU;')
+      .replace('#include <color_fragment>','#include <color_fragment>\nif(gOn>.5)diffuseColor.rgb*=mix(vec3(1.),clamp(texture2D(tL,vLU*vec2(lS,lS*.7)).rgb/mL,0.,2.4),.9);');};
+  mat.customProgramCacheKey=()=>'leaf-detail-'+scale;return mat;}
+// rock faces (cliffs behind waterfalls, boulders): mossy volcanic rock in world space, so any shape works
+function rockDetail(mat){
+  mat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,{gOn:GTEX.on,tR:{value:GTEX.rock},mR:{value:GTEX.rock.userData.mean}});
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vRW;varying vec3 vRN;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvRW=(modelMatrix*vec4(transformed,1.)).xyz;vRN=abs(normalize(mat3(modelMatrix)*objectNormal));');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float gOn;uniform sampler2D tR;uniform vec3 mR;varying vec3 vRW;varying vec3 vRN;')
+      .replace('#include <color_fragment>',`#include <color_fragment>
+      if(gOn>.5){vec3 w=vRN/(vRN.x+vRN.y+vRN.z);vec3 p=vRW/6.;
+        vec3 t=texture2D(tR,p.yz).rgb*w.x+texture2D(tR,p.xz).rgb*w.y+texture2D(tR,p.xy).rgb*w.z;
+        diffuseColor.rgb*=mix(vec3(1.),clamp(t/mR,0.,2.4),.9);}`);};
+  mat.customProgramCacheKey=()=>'rock-detail-v1';return mat;}
+// terrain: grass on gentle ground, mossy rock on steep slopes, sand by the sea; two scales break up the tiling
+function groundDetail(mat){
+  mat.onBeforeCompile=sh=>{
+    Object.assign(sh.uniforms,{gOn:GTEX.on,tG:{value:GTEX.grass},tR:{value:GTEX.rock},tS:{value:GTEX.sand},
+      mG:{value:GTEX.grass.userData.mean},mR:{value:GTEX.rock.userData.mean},mS:{value:GTEX.sand.userData.mean}});
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGW;varying vec3 vGN;')
+      .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGW=(modelMatrix*vec4(transformed,1.)).xyz;vGN=normalize(mat3(modelMatrix)*objectNormal);');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float gOn;uniform sampler2D tG,tR,tS;uniform vec3 mG,mR,mS;varying vec3 vGW;varying vec3 vGN;')
+      .replace('#include <color_fragment>',`#include <color_fragment>
+      if(gOn>.5){vec2 u=vGW.xz;
+        vec3 g=texture2D(tG,u/7.).rgb/mG*.6+texture2D(tG,vec2(u.y,-u.x)/31.).rgb/mG*.4;
+        vec3 r=texture2D(tR,u/9.+vGW.y/13.).rgb/mR;
+        vec3 sd=texture2D(tS,u/6.).rgb/mS;
+        float steep=smoothstep(.9,.66,vGN.y),beach=smoothstep(-.6,-3.,vGW.y);
+        vec3 d=mix(mix(g,r,steep),sd,beach);
+        float fade=1.-smoothstep(160.,900.,length(vGW-cameraPosition))*.55;
+        diffuseColor.rgb*=mix(vec3(1.),clamp(d,0.,2.2),.88*fade);}`);};
+  mat.customProgramCacheKey=()=>'ground-detail-v1';return mat;}
 function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);
   const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=renderer.capabilities.getMaxAnisotropy();t.colorSpace=THREE.SRGBColorSpace;return t;}
 function disposeWorld(){world.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{for(const k in m){const v=m[k];if(v&&v.isTexture)v.dispose();}m.dispose();});});world.clear();}
@@ -948,7 +993,7 @@ function buildWorld(def){
       c.lerp(snow,smooth(sl+v*40,sl+35+v*40,y)*smooth(.55,.75,ny));
       c.lerp(sand,smooth(-1,-3.5,y));col.set([c.r,c.g,c.b],i*3);}
     tg.setAttribute('color',new THREE.BufferAttribute(col,3));}
-  const terrain=new THREE.Mesh(tg,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,envMapIntensity:.45}));terrain.receiveShadow=true;world.add(terrain);
+  const terrain=new THREE.Mesh(tg,groundDetail(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,envMapIntensity:.45})));terrain.receiveShadow=true;world.add(terrain);
   const water=new THREE.Mesh(new THREE.PlaneGeometry(TS,TS).rotateX(-Math.PI/2),new THREE.MeshPhysicalMaterial({color:theme.cr?'#247392':'#2b5c6f',roughness:.08,metalness:.1,envMapIntensity:1.2}));
   water.position.set(center.x,-4.2,center.z);world.add(water);
   // trees
@@ -961,7 +1006,7 @@ function buildWorld(def){
     const humidCanopy=[[0,11.4],[1.2,11.2],[2.7,10.3],[3.5,8.8],[3.8,7.2],[3.2,5.8],[1.9,5.1],[0,5.1]];
     const treeProfile=theme.cr==='zurqui'?humidCanopy:spruceProfile;
     const spruce=new THREE.LatheGeometry(treeProfile.map(([rad,y])=>new THREE.Vector2(rad,y)),11);
-    const fol=new THREE.InstancedMesh(spruce,new THREE.MeshStandardMaterial({roughness:.94,metalness:0,envMapIntensity:.32,flatShading:true}),COUNT);
+    const fol=new THREE.InstancedMesh(spruce,leafDetail(new THREE.MeshStandardMaterial({roughness:.94,metalness:0,envMapIntensity:.32,flatShading:true}),3),COUNT);
     const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(.28,.38,2,5).translate(0,1,0),new THREE.MeshStandardMaterial({color:'#4a3626',roughness:1}),COUNT);
     const o=new THREE.Object3D(),c=new THREE.Color();let k=0,tries=0;const maxH=Math.min(115,theme.snow*.75);
     while(k<COUNT&&tries<COUNT*12){tries++;const a=Math.random()*Math.PI*2,r=Math.sqrt(Math.random())*(TR+900);
@@ -974,7 +1019,7 @@ function buildWorld(def){
     fol.count=trunk.count=k;world.add(fol,trunk);}
   // Costa Rica-specific scenery is rebuilt with each circuit; no impact on
   // collision physics, global track length, player controls or netcode.
-  if(theme.cr)addCostaRicaScenery(THREE,world,def,pts,T,S,quality,heightAt);
+  if(theme.cr)addCostaRicaScenery(THREE,world,def,pts,T,S,quality,heightAt,{leafDetail,rockDetail});
   // speed profile the rivals follow: corner speed from curvature, then braking zones before each corner
   trackLen=D[N-1]+pts[N-1].distanceTo(pts[0]);segLen=trackLen/N;VMAX=new Float32Array(N);
   {const w=6;for(let i=0;i<N;i++){const a=T[(i-w+N)%N],b=T[(i+w)%N],la=Math.hypot(a.x,a.z),lb=Math.hypot(b.x,b.z);
