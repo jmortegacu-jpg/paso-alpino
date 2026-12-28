@@ -5,6 +5,7 @@
  * Physics and the original fixed-width track ribbon remain unchanged.
  * p[n] = point on the track centre, t[n] tangent, s[n] roadside normal.
  */
+import {hojasMat,copaGeo,cerroGeo} from './naturaleza.js';
 export function addCostaRicaScenery(THREE, world, def, points, tangents, normals, quality, groundAt, detail) {
   // detail: optional {leafDetail(mat,scale), rockDetail(mat)} from the game, adding the photographic textures
   // groundAt(x,z): height of the game's terrain, so tall landmarks stand on the ground instead of the road level
@@ -31,10 +32,16 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
   };
   const D=detail||{};if(D.leafDetail){D.leafDetail(mats.foliage,2);D.leafDetail(mats.palm,2);}if(D.rockDetail)D.rockDetail(mats.stone);
   const rocky=m=>D.rockDetail?D.rockDetail(m):m;
+  // En las rutas de tierra adentro, lo que está lejos de la calzada se apoya en el terreno (antes flotaba o quedaba enterrado).
+  const tierra=['ruta1','ruta2','ruta27','zurqui'].includes(id);
   const node=(i,side=0,dist=0,height=0)=>{
-    const k=((i%N)+N)%N,p=points[k],n=normals[k];
-    return new THREE.Vector3(p.x+n.x*side*dist,p.y+height,p.z+n.z*side*dist);
+    const k=((i%N)+N)%N,p=points[k],n=normals[k],x=p.x+n.x*side*dist,z=p.z+n.z*side*dist;
+    return new THREE.Vector3(x,(tierra&&dist>=45?groundY(x,z,p.y):p.y)+height,z);
   };
+  const nCopa=hi?64:quality==='media'?44:30,copa=(rad,plana)=>copaGeo(THREE,nCopa,plana).scale(rad,rad,rad);
+  const cerro=(ancho,alto=ancho)=>cerroGeo(THREE,hi?16:10,hi?44:28).scale(ancho,alto,ancho);
+  // cerro cubierto de bosque o de zacate, con la textura de follaje del juego
+  const cerroMat=color=>{const m=new THREE.MeshStandardMaterial({color,roughness:.97,vertexColors:true,envMapIntensity:.4});return detail&&detail.leafDetail?detail.leafDetail(m,1.6):m;};
   const place=(obj,i,side=1,dist=25,height=0)=>{
     const k=((i%N)+N)%N;
     obj.position.copy(node(k,side,dist,height));
@@ -112,7 +119,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
   }
   // A generic tree model complements the existing pine forest in Zurquí.
   function rainforestTrees(count){
-    const crown=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(3.2,1),mats.foliage,count);
+    const crown=new THREE.InstancedMesh(copa(3.9),hojasMat(THREE,0x4f9a55),count);
     const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(.4,.5,5,5),mats.bark,count);
     const d=new THREE.Object3D(),e=new THREE.Object3D();
     for(let i=0;i<count;i++){
@@ -383,7 +390,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
   // The circuit is fictional: these are not surveyed tree positions.
   function coastalMangroves(){
     const count=hi?80:28,root=new THREE.InstancedMesh(new THREE.CylinderGeometry(.2,.3,4.5,5),mats.bark,count);
-    const crown=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(3.3,1),mats.foliage,count);
+    const crown=new THREE.InstancedMesh(copa(3.8),hojasMat(THREE,0x4c8a4e),count);
     const o=new THREE.Object3D();
     for(let j=0;j<count;j++){
       const k=Math.floor(N*(.37+.24*(j+.5)/count)),p=node(k,1,56+24*Math.abs(Math.sin(j*5.7)),-.2);
@@ -395,8 +402,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
   }
   function ferns(count){
     const mat=new THREE.MeshStandardMaterial({color:0x327445,roughness:.94,side:THREE.DoubleSide});
-    const geometry=new THREE.ConeGeometry(1.55,2.4,7);
-    geometry.translate(0,1.25,0);
+    const geometry=frondGeo.clone().translate(0,-6.1,0).scale(.5,.95,.5);// helecho de hojas arqueadas (antes, un cono)
     const mesh=new THREE.InstancedMesh(geometry,mat,count),d=new THREE.Object3D();
     for(let k=0;k<count;k++){
       const idx=(Math.floor(k*N/count)+13)%N;
@@ -453,10 +459,10 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
       obj.position.copy(node(k,side,64,-.48));obj.rotation.set(-Math.PI/2,0,-Math.atan2(tangents[k].x,tangents[k].z));
       obj.scale.set(1,1,1);obj.updateMatrix();fieldMesh.setMatrixAt(j,obj.matrix);
     }
-    fieldMesh.receiveShadow=true;world.add(fieldMesh);
+    
     // Broadleaf shade trees, distinct from the dense rainforest.
     const nTrees=hi?100:38;
-    const crowns=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(4.8,1),new THREE.MeshStandardMaterial({color:0x447342,roughness:.95}),nTrees);
+    const crowns=new THREE.InstancedMesh(copa(4.6),hojasMat(THREE,0x6fa04c),nTrees);
     const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.48,.7,6,6),mats.bark,nTrees);
     for(let j=0;j<nTrees;j++){
       const k=Math.floor(N*(j+.2)/nTrees),side=j%2?1:-1,dist=49+24*Math.abs(Math.sin(j*9.7));
@@ -475,8 +481,8 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     // not an exact botanical model or a claim about a particular tree location.
     // Two instanced meshes regardless of quality, no collisions or shadows.
     const canopyCount=hi?26:quality==='media'?14:7;
-    const canopyMat=new THREE.MeshStandardMaterial({color:0x577c39,roughness:.98,side:THREE.DoubleSide});
-    const canopyGeo=new THREE.SphereGeometry(1,9,5);
+    const canopyMat=hojasMat(THREE,0x7fa64a);
+    const canopyGeo=copa(1.05,1);
     const canopyMesh=new THREE.InstancedMesh(canopyGeo,canopyMat,canopyCount);
     const canopyStems=new THREE.InstancedMesh(new THREE.CylinderGeometry(.38,.58,1,6),mats.bark,canopyCount);
     const canopyObj=new THREE.Object3D();
@@ -570,8 +576,8 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
         new THREE.CylinderGeometry(.24,.43,6.4,6),
         mats.bark,count);
       const blossoms=new THREE.InstancedMesh(
-        new THREE.IcosahedronGeometry(3.6,1),
-        new THREE.MeshStandardMaterial({color:0xe9bb32,roughness:.92,flatShading:true}),
+        copa(4),
+        hojasMat(THREE,0xffc21c),
         count);
       const o=new THREE.Object3D();
       for(let j=0;j<count;j++){
@@ -598,17 +604,15 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     // All geometry is decorative and stays far outside the racing corridor.
     {
       const ridgeCount=hi?20:quality==='media'?11:6;
-      const ridgeMat=new THREE.MeshStandardMaterial({
-        color:0x8a936b,roughness:.96,metalness:0,flatShading:true
-      });
-      const ridgeGeo=new THREE.IcosahedronGeometry(1,hi?2:1);
+      const ridgeMat=cerroMat(0x97965c);
+      const ridgeGeo=cerro(1.5,1.15);
       const ridge=new THREE.InstancedMesh(ridgeGeo,ridgeMat,ridgeCount);
       const dummy=new THREE.Object3D();
       for(let j=0;j<ridgeCount;j++){
         const k=Math.floor(N*(j+.38)/ridgeCount)%N;
         const side=j%2?1:-1;
         const height=17+15*Math.abs(Math.sin(j*1.37));
-        dummy.position.copy(node(k,side,145+28*Math.abs(Math.sin(j*.93)),height*.24));
+        dummy.position.copy(node(k,side,165+28*Math.abs(Math.sin(j*.93)),-height*.12));
         dummy.rotation.set(0,j*.73,0);
         dummy.scale.set(30+13*Math.abs(Math.cos(j)),height,23+9*Math.abs(Math.sin(j)));
         dummy.updateMatrix();ridge.setMatrixAt(j,dummy.matrix);
@@ -618,15 +622,15 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
       ridge.instanceMatrix.needsUpdate=true;
       ridge.computeBoundingSphere();
       ridge.castShadow=false;ridge.receiveShadow=false;
-      world.add(ridge);
+// cerros sueltos retirados: el terreno ya dibuja las montañas
     }
     // Distinctive dry-forest roadside landmark: low, broad guanacaste canopy.
     // Decorative silhouette is well outside the road and uses shared geometry.
     {
       const crownCount=hi?9:quality==='media'?6:3;
       const crown=new THREE.InstancedMesh(
-        new THREE.IcosahedronGeometry(1,hi?2:1),
-        new THREE.MeshStandardMaterial({color:0x477044,roughness:.95,flatShading:true}),
+        copa(1.1,1),
+        hojasMat(THREE,0x679347),
         crownCount);
       const trunk=new THREE.Mesh(
         new THREE.CylinderGeometry(.85,1.45,11,hi?10:6),
@@ -866,8 +870,8 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
       braces.castShadow=false;braces.receiveShadow=false;
       group.add(braces);
       for(const x of [-44,44]){
-        const abutment=new THREE.Mesh(new THREE.ConeGeometry(17,22,7),rock);
-        abutment.position.set(x,5,0);group.add(abutment);
+        const abutment=new THREE.Mesh(cerro(20,15),D.rockDetail?D.rockDetail(new THREE.MeshStandardMaterial({color:0x4c5a40,roughness:1})):rock);
+        abutment.position.set(x,-2,0);group.add(abutment);
       }
       place(group,i,1,0,.2);
     };
@@ -919,12 +923,12 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
       place(g,k,side,52+13*Math.abs(Math.sin(j*3.4)));
     }
     // Distant ridges, pasture patches and roadside shade vegetation.
-    const hills=hi?75:28, hillGeo=new THREE.ConeGeometry(15,26,6);
-    const hillMesh=new THREE.InstancedMesh(hillGeo,rock,hills);
+    const hills=hi?44:20, hillGeo=cerro(30,20);
+    const hillMesh=new THREE.InstancedMesh(hillGeo,cerroMat(0x6b9450),hills);
     const dummy=new THREE.Object3D();
     for(let j=0;j<hills;j++){
       const k=Math.floor(N*(j+.3)/hills),side=j%2?1:-1;
-      dummy.position.copy(node(k,side,120+38*Math.abs(Math.sin(j*2.2)),8));
+      dummy.position.copy(node(k,side,150+45*Math.abs(Math.sin(j*2.2)),-2));
       dummy.rotation.set(0,j*.83,0);
       dummy.scale.set(1.2+.7*Math.abs(Math.sin(j*3.1)),1+.55*Math.abs(Math.cos(j)),1.2);
       dummy.updateMatrix();hillMesh.setMatrixAt(j,dummy.matrix);
@@ -932,7 +936,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     hillMesh.instanceMatrix.needsUpdate=true;
     hillMesh.computeBoundingSphere(); // Correct culling bounds after ridge placement.
     hillMesh.castShadow=false; // Distant backdrop: avoid unnecessary shadow passes.
-    world.add(hillMesh);
+// cerros sueltos retirados: el terreno ya dibuja las montañas
     const fieldGeo=new THREE.PlaneGeometry(40,70),fields=hi?24:10;
     const fieldMesh=new THREE.InstancedMesh(fieldGeo,grass,fields);
     for(let j=0;j<fields;j++){
@@ -944,7 +948,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     fieldMesh.instanceMatrix.needsUpdate=true;
     fieldMesh.computeBoundingSphere(); // Avoid incorrect culling of instanced pasture patches.
     fieldMesh.castShadow=false;
-    world.add(fieldMesh);
+// cerros sueltos retirados: el terreno ya dibuja las montañas
     streetlights(0,N,1,80);
     sign('RUTA 27 · CALDERA',Math.floor(N*.08),1,22);
     sign('SAN JOSÉ · OROTINA',Math.floor(N*.55),-1,23);
@@ -1008,9 +1012,8 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     // Restrict to the upper section of the fictional loop; keep roadside clear.
     // Two instanced meshes regardless of plant count, with no collision bodies.
     const shrubCount=hi?96:quality==='media'?48:24;
-    const shrubCrownMat=new THREE.MeshStandardMaterial({color:0x526b43,roughness:1,flatShading:true});
     const shrubStemMat=new THREE.MeshStandardMaterial({color:0x655d4c,roughness:1});
-    const shrubCrown=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.4,0),shrubCrownMat,shrubCount);
+    const shrubCrown=new THREE.InstancedMesh(copaGeo(THREE,18).scale(1.6,1.6,1.6),hojasMat(THREE,0x7d9a5c),shrubCount);
     const shrubStem=new THREE.InstancedMesh(new THREE.CylinderGeometry(.16,.23,1.2,5),shrubStemMat,shrubCount);
     const shrubDummy=new THREE.Object3D();
     for(let j=0;j<shrubCount;j++){
@@ -1035,7 +1038,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     const montaneTrunks=new THREE.InstancedMesh(
       new THREE.CylinderGeometry(.32,.52,5,5),mats.bark,montaneCount);
     const montaneCrowns=new THREE.InstancedMesh(
-      new THREE.ConeGeometry(3.1,7.5,6),mats.foliage,montaneCount);
+      copa(3.7),hojasMat(THREE,0x4d8358),montaneCount);
     const montaneDummy=new THREE.Object3D();
     for(let j=0;j<montaneCount;j++){
       const k=Math.floor(N*(.38+.22*(j+.5)/montaneCount));
@@ -1082,18 +1085,16 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     // depth behind the wind farm from the driver's view. Original geometry,
     // no textures, collisions or dynamic lights; quality-scaled instances.
     const ridgeCount=hi?16:quality==='media'?9:5;
-    const ridgeMaterial=new THREE.MeshStandardMaterial({
-      color:0x667b75,roughness:1,metalness:0,flatShading:true
-    });
+    const ridgeMaterial=cerroMat(0x5d7f66);
     const ridgeMesh=new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(1,hi?2:1),ridgeMaterial,ridgeCount);
+      cerro(1.5,1.15),ridgeMaterial,ridgeCount);
     const ridgeDummy=new THREE.Object3D();
     for(let j=0;j<ridgeCount;j++){
       const k=Math.floor(N*(.32+.40*(j+.5)/ridgeCount));
       const side=j%2?1:-1;
       // Alternating highland summits break up the repeated rounded-hill skyline.
       const h=24+15*Math.abs(Math.sin(j*1.37))+8*Math.abs(Math.sin(j*2.71));
-      ridgeDummy.position.copy(node(k,side,145+20*Math.abs(Math.sin(j*1.9)),h*.2));
+      ridgeDummy.position.copy(node(k,side,165+20*Math.abs(Math.sin(j*1.9)),-h*.12));
       ridgeDummy.rotation.set(0,j*.73,0);
       ridgeDummy.scale.set(29+12*Math.abs(Math.cos(j)),h,23+8*Math.abs(Math.sin(j)));
       ridgeDummy.updateMatrix();ridgeMesh.setMatrixAt(j,ridgeDummy.matrix);
@@ -1103,15 +1104,15 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     ridgeMesh.instanceMatrix.needsUpdate=true;
     ridgeMesh.computeBoundingSphere();
     ridgeMesh.castShadow=false;ridgeMesh.receiveShadow=false;
-    world.add(ridgeMesh);
+// cerros sueltos retirados: el terreno ya dibuja las montañas
     // Bosque nuboso en parches: copas escalonadas de silueta amplia, separadas
     // de la calzada y sin colisiones. Dos draw calls, densidad adaptable.
     const cloudTreeCount=hi?36:quality==='media'?20:10;
     const cloudTrunks=new THREE.InstancedMesh(
       new THREE.CylinderGeometry(.35,.58,6,6),mats.bark,cloudTreeCount);
     const cloudCrowns=new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(1,1),
-      new THREE.MeshStandardMaterial({color:0x315d48,roughness:1,metalness:0,flatShading:true}),cloudTreeCount);
+      copa(1.15),
+      hojasMat(THREE,0x4a8a62),cloudTreeCount);
     const cloudDummy=new THREE.Object3D();
     for(let j=0;j<cloudTreeCount;j++){
       const k=Math.floor(N*(.43+.19*(j+.5)/cloudTreeCount));
@@ -1607,18 +1608,18 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     // quality-scaled and without collision or additional dynamic lights.
     // Artistic placement: these are not surveyed landmarks.
     const coastalHills=hi?42:quality==='media'?24:12;
-    const coastalRock=new THREE.MeshStandardMaterial({color:0x537b58,roughness:.91,metalness:0,flatShading:true});
+    const coastalRock=cerroMat(0x4f8a4c);
     // More silhouette facets only on capable devices; no external textures.
-    const coastalHillGeo=new THREE.IcosahedronGeometry(1,hi?2:1);
+    const coastalHillGeo=cerro(1.7,1.2);
     const coastalHillMesh=new THREE.InstancedMesh(coastalHillGeo,coastalRock,coastalHills);
     const hillDummy=new THREE.Object3D();
     for(let j=0;j<coastalHills;j++){
       const k=Math.floor(N*(j+.5)/coastalHills);
       // Keep the sea-facing shore sectors clear; hills sit inland.
       const side=k<N*.35?-1:k>N*.67?1:(j%2?1:-1);
-      const dist=115+25*Math.abs(Math.sin(j*2.17));
+      const dist=135+25*Math.abs(Math.sin(j*2.17));
       const h=13+15*Math.abs(Math.sin(j*1.31));
-      hillDummy.position.copy(node(k,side,dist,h*.24));
+      hillDummy.position.copy(node(k,side,dist,-h*.1));hillDummy.position.y=Math.min(hillDummy.position.y,groundY(hillDummy.position.x,hillDummy.position.z,99)-h*.05);
       hillDummy.rotation.set(0,j*.77,0);
       hillDummy.scale.set(23+8*Math.abs(Math.cos(j)),h,19+6*Math.abs(Math.sin(j)));
       hillDummy.updateMatrix();coastalHillMesh.setMatrixAt(j,hillDummy.matrix);
@@ -1633,22 +1634,20 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     coastalHillMesh.computeBoundingSphere();
     coastalHillMesh.receiveShadow=true;
     coastalHillMesh.castShadow=false;
-    world.add(coastalHillMesh);
+// cerros sueltos retirados: el terreno ya dibuja las montañas
     // A distant, cooler ridge creates depth and a recognizable coastal
     // mountain skyline from the driving camera. Instancing keeps draw calls
     // fixed; the ridge is scenery only, with no collision or dynamic lights.
     const distantCount=hi?18:quality==='media'?10:5;
-    const distantMaterial=new THREE.MeshStandardMaterial({
-      color:0x718b83,roughness:1,metalness:0,flatShading:true
-    });
-    const distantGeo=new THREE.IcosahedronGeometry(1,1);
+    const distantMaterial=cerroMat(0x628873);
+    const distantGeo=cerro(1.6,1.2);
     const distantRidge=new THREE.InstancedMesh(distantGeo,distantMaterial,distantCount);
     const ridgeDummy=new THREE.Object3D();
     for(let j=0;j<distantCount;j++){
       const k=Math.floor(N*(j+.42)/distantCount);
       const side=k<N*.35?-1:k>N*.67?1:(j%2?1:-1);
       const height=28+15*Math.abs(Math.sin(j*1.43));
-      ridgeDummy.position.copy(node(k,side,175+25*Math.abs(Math.sin(j*1.91)),height*.22));
+      ridgeDummy.position.copy(node(k,side,205+25*Math.abs(Math.sin(j*1.91)),-height*.1));
       ridgeDummy.rotation.set(0,j*.63,0);
       ridgeDummy.scale.set(35+12*Math.abs(Math.cos(j)),height,27+8*Math.abs(Math.sin(j)));
       ridgeDummy.updateMatrix();
@@ -1660,7 +1659,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     distantRidge.computeBoundingSphere();
     distantRidge.castShadow=false;
     distantRidge.receiveShadow=false;
-    world.add(distantRidge);
+// cerros sueltos retirados: el terreno ya dibuja las montañas
     // Roadside delineators inspired by RN34 reflective safety markings (MOPT).
     // Purely decorative, outside the drivable corridor; no collision changes.
     const markerCount=hi?48:quality==='media'?24:12;
