@@ -45,18 +45,38 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);
     m.receiveShadow=true;return m;
   };
+  // Metros entre puntos de la pista: sirve para orientar rótulos hacia quien viene manejando.
+  const paso=Math.max(.5,Math.hypot(points[1].x-points[0].x,points[1].z-points[0].z));
+  // Gira un objeto para que su cara (+Z) mire al punto de la vía que está `metros` antes: así se lee de frente.
+  const deFrente=(obj,i,metros=55)=>{
+    const k=(((i-Math.round(metros/paso))%N)+N)%N,p=points[k];
+    obj.rotation.y=Math.atan2(p.x-obj.position.x,p.z-obj.position.z);return obj;
+  };
+  const rotulos=new Map(),reverso=new THREE.MeshStandardMaterial({color:0x7c848a,metalness:.5,roughness:.55});
+  // Dibuja un texto nítido en un rótulo; «A · B» se parte en dos renglones. Las texturas iguales se comparten.
+  const matRotulo=(texto,fondo,tinta,borde,w,h,letra='800 118px "Saira Condensed","Arial Narrow",Arial,sans-serif')=>{
+    const clave=[texto,fondo,tinta,w,h].join('|');if(rotulos.has(clave))return rotulos.get(clave);
+    const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d'),m=h*.045;
+    g.fillStyle=borde;g.fillRect(0,0,w,h);g.fillStyle=fondo;g.fillRect(m,m,w-2*m,h-2*m);
+    const L=texto.split(' · '),alto=(h-2*m)/L.length;
+    g.fillStyle=tinta;g.textAlign='center';g.textBaseline='middle';
+    L.forEach((t,j)=>{let px=Math.min(alto*.78,h*.6);g.font=letra.replace('118px',px+'px');
+      const an=g.measureText(t).width,max=w*.90;if(an>max){px*=max/an;g.font=letra.replace('118px',px+'px');}
+      g.fillText(t,w/2,m+alto*(j+.5)+px*.05);});
+    const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;
+    const mat=new THREE.MeshBasicMaterial({map:tex});rotulos.set(clave,mat);return mat;
+  };
+  // Altura segura: ni enterrado en la ladera ni flotando sobre un bajo.
+  const alturaRotulo=(p,vía)=>vía+Math.min(6,Math.max(0,groundY(p.x,p.z,vía)-vía));
   const sign=(label,i,side=1,dist=18)=>{
-    const group=new THREE.Group(),canvas=document.createElement('canvas');
-    canvas.width=512;canvas.height=160;
-    const g=canvas.getContext('2d');g.fillStyle='#174e30';g.fillRect(0,0,512,160);
-    g.strokeStyle='#e8f1e7';g.lineWidth=9;g.strokeRect(10,10,492,140);
-    g.fillStyle='#ffffff';g.font='bold 45px Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';
-    g.fillText(label.toUpperCase(),256,82,485);
-    const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
-    const plate=new THREE.Mesh(new THREE.PlaneGeometry(6.4,2),new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide}));
-    plate.position.y=4.8;plate.rotation.y=Math.PI/2;group.add(plate);
-    for(const x of [-2.5,2.5]){const pole=cube(.14,5,.14,mats.black,x,2.5,0);group.add(pole);}
-    place(group,i,side,dist);
+    const group=new THREE.Group(),dos=label.includes(' · '),w=8.2,h=dos?3.1:2;
+    const plate=new THREE.Mesh(new THREE.PlaneGeometry(w,h),matRotulo(label.toUpperCase(),'#0f5a37','#ffffff','#eef4ee',1024,dos?388:250));
+    plate.position.set(0,3.2+h/2,.07);group.add(plate);
+    group.add(cube(w,h,.1,reverso,0,3.2+h/2,0));
+    for(const x of [-2.7,2.7])group.add(cube(.16,3.2+h+5,.16,mats.black,x,(3.2+h-5)/2,-.12));
+    place(group,i,side,Math.min(dist,19));
+    group.position.y=alturaRotulo(group.position,group.position.y);
+    deFrente(group,i,60);
   };
   // One lightweight 3D palm mesh per instanced tree: bent trunk + 6 tapered
   // organic leaf blades, no sprites, photographs or network downloads.
@@ -202,14 +222,46 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     }
     birds.instanceMatrix.needsUpdate=true;world.add(birds);
   }
+  const VENTAS={
+    puntarenas:['CHURCHILL','CEVICHE','VIGORÓN','COPOS','ARTESANÍAS','HELADOS','PIPAS FRÍAS','CAFÉ','MARISCOS','SOUVENIRS','GRANIZADOS','SODA EL PUERTO'],
+    costanera:['PIPAS FRÍAS','CEVICHE','ARTESANÍAS','BATIDOS','SODA EL MAR','TABLAS DE SURF']}[id]||['SODA'];
+  const TINTAS=[['#0b4f6c','#ffffff'],['#c8322a','#fff6e0'],['#f2b233','#2a1a08'],['#1c7a4c','#ffffff']];
+  const luzVenta=new THREE.MeshBasicMaterial({color:0xffdc9c});let ventas=0;
   function kiosk(i,side,dist,color=0xbca483){
-    const g=new THREE.Group(),walls=new THREE.MeshStandardMaterial({color,roughness:.85});
+    const g=new THREE.Group(),walls=new THREE.MeshStandardMaterial({color,roughness:.85}),n=ventas++,[fondo,tinta]=TINTAS[n%4];
     g.add(cube(5.6,3.2,4.3,walls,0,1.6,0));
     g.add(cube(6.6,.35,5.2,mats.roof,0,3.45,0));
-    g.add(cube(4.5,1.4,.06,mats.black,0,1.8,2.18));
-    const roofSign=cube(3.9,.4,.12,mats.curb,0,3,2.23);g.add(roofSign);
+    g.add(cube(4.5,1.3,.06,luzVenta,0,1.75,2.17));
+    g.add(cube(5,.14,.75,mats.curb,0,1.05,2.4));
+    const placa=new THREE.Mesh(new THREE.PlaneGeometry(5.8,1.25),matRotulo(VENTAS[n%VENTAS.length],fondo,tinta,tinta,512,110));
+    placa.position.set(0,4.25,2.3);g.add(placa,cube(5.8,1.25,.1,walls,0,4.25,2.22));
     place(g,i,side,dist);
+    deFrente(g,i,26);
   }
+  // Sodas y ventas de camino: cada ruta ofrece lo típico de su zona (nombres genéricos, sin marcas).
+  const zinc=new THREE.MeshStandardMaterial({color:0x9aa3a8,metalness:.55,roughness:.5,side:THREE.DoubleSide});
+  function soda(fr,side,texto,color,n){
+    // busca cerca un lugar parejo y lejos de otras partes de la pista
+    for(let q=0;q<24;q++){
+      const i=((Math.floor(N*fr)+q*5)%N+N)%N,lado=q%2?-side:side,p=node(i,lado,24),y=groundY(p.x,p.z,p.y);
+      if(y-points[i].y>2.6||y-points[i].y<-2.2||(id==='costanera'&&lado===1))continue;
+      if(points.some((o,k)=>{const d=Math.min(Math.abs(k-i),N-Math.abs(k-i));return d*paso>70&&Math.hypot(o.x-p.x,o.z-p.z)<44;}))continue;
+      const g=new THREE.Group(),pared=new THREE.MeshStandardMaterial({color,roughness:.88}),[fondo,tinta]=TINTAS[n%4];
+      g.add(cube(9,3.1,5.4,pared,0,1.55,-1));g.add(cube(9.02,.8,5.42,mats.curb,0,.4,-1));g.add(cube(9.6,2.4,8.6,mats.stone,0,-1.2,0));
+      g.add(cube(3.9,1.35,.08,luzVenta,-2,1.95,1.72));g.add(cube(1.15,2.2,.08,mats.black,2.2,1.1,1.72));g.add(cube(4.2,.14,.7,mats.curb,-2,1.2,2));
+      const techo=cube(10.6,.12,9.2,zinc,0,3.75,.35);techo.rotation.x=.13;g.add(techo);
+      for(const x of[-4.8,4.8])g.add(cube(.14,3.2,.14,mats.bark,x,1.6,4.2));
+      const placa=new THREE.Mesh(new THREE.PlaneGeometry(8.4,1.7),matRotulo(texto,fondo,tinta,tinta,1024,208));placa.position.set(0,4.75,2.2);
+      g.add(placa,cube(8.4,1.7,.1,reverso,0,4.75,2.12));for(const x of[-3.4,3.4])g.add(cube(.12,1.4,.12,mats.black,x,4.2,2));
+      g.position.copy(p);g.position.y=y+.15;world.add(g);deFrente(g,i,34);return;
+    }
+  }
+  ({ruta1:[[.05,1,'SODA EL SABANERO',0xe8c98d],[.21,-1,'TORTILLAS PALMEADAS',0xd9a17a],[.39,1,'ROSQUILLAS Y CAFÉ',0x9cc4b2],[.62,-1,'FRESCO DE MARAÑÓN',0xe3b66b],[.87,-1,'CASADOS Y GALLOS',0xb9d0d8]],
+    ruta27:[[.05,-1,'FRUTAS DE OROTINA',0xe9b45f],[.34,1,'MANGO Y MARAÑÓN',0xb7cf8c],[.52,-1,'SODA LA CUESTA',0xd6c3a0],[.75,1,'CAFÉ DE ATENAS',0xc98f6a]],
+    ruta2:[[.04,-1,'CAFÉ DE ALTURA',0xb98a68],[.19,1,'CHORREADAS',0xe6c67e],[.36,-1,'TRUCHA FRESCA',0x8fb3bf],[.63,1,'AGUADULCE CALIENTE',0xd2a679],[.90,-1,'SODA EL PÁRAMO',0xa7bda0]],
+    zurqui:[[.04,-1,'SODA LA NEBLINA',0xa9c2c4],[.38,1,'CAFÉ CHORREADO',0xc79c74],[.56,-1,'PAN CASERO',0xe4cc9a],[.93,-1,'ARTESANÍAS',0x9fbf95]],
+    costanera:[[.05,-1,'PIPAS FRÍAS',0x8fd0c4],[.20,-1,'CEVICHE DEL PACÍFICO',0xf0cf8a],[.68,-1,'SODA LA PALMA',0xe9a98a],[.88,-1,'BATIDOS NATURALES',0xb8d98f]]
+  }[id]||[]).forEach(([fr,side,t,c],n)=>soda(fr,side,t,c,n));
 
 
   // Coastal scene accents. These are positioned outside the playable roadway
@@ -677,7 +729,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
         ctx.fillRect(0,0,512,192);
         ctx.strokeStyle='#f7f8f0';ctx.lineWidth=12;ctx.strokeRect(8,8,496,176);
         ctx.fillStyle='#ffffff';ctx.textAlign='center';ctx.textBaseline='middle';
-        ctx.font='bold 66px Arial';ctx.fillText(title,256,98,472);
+        ctx.font='800 104px "Saira Condensed","Arial Narrow",Arial,sans-serif';ctx.fillText(title,256,102,460);
         tex=new THREE.CanvasTexture(canvas);
         tex.colorSpace=THREE.SRGBColorSpace;
         tex.anisotropy=Math.min(4,world?.userData?.maxAnisotropy||4);
@@ -698,9 +750,9 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
       for(const x of [-20,20])group.add(cube(.8,10,.8,steel,x,5,0));
       group.add(cube(41,.55,.9,steel,0,10,0));
       labels.forEach((label,j)=>{
-        const x=(j-1)*11.2;
-        const board=laneBoard(label);board.position.set(x,8.4,.6);group.add(board);
-        const light=cube(2,.35,.4,label==='CERRADO'?tollStatusMaterials.closed:tollStatusMaterials.open,x,6.9,.6);
+        const x=(1-j)*11.2;
+        const board=laneBoard(label);board.position.set(x,8.4,-.6);board.rotation.y=Math.PI;group.add(board);
+        const light=cube(2,.35,.4,label==='CERRADO'?tollStatusMaterials.closed:tollStatusMaterials.open,x,6.9,-.6);
         group.add(light);
       });
       place(group,i,1,0,.1);
@@ -847,10 +899,10 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     gantry(Math.floor(N*.16),['QUICK PASS','ABIERTO','CERRADO']);
     viaduct(Math.floor(N*.62));
     gantry(Math.floor(N*.85),['QUICK PASS','ABIERTO','CERRADO']);
-    sign('PEAJE · RUTA 27',Math.floor(N*.16),1,25);
+    sign('PEAJE · RUTA 27',Math.floor(N*.13),1,25);
     sign('VIADUCTO · RUTA 27',Math.floor(N*.62),-1,25);
     viaductApproachMarkers(Math.floor(N*.59));
-    sign('QUICK PASS',Math.floor(N*.85),1,25);
+    sign('QUICK PASS',Math.floor(N*.82),1,25);
     // Suburban districts near the San Jose end: low-rise buildings, not
     // claimed to be exact real-world structures.
     const glass=new THREE.MeshPhysicalMaterial({color:0x789aa4,metalness:.12,roughness:.3,clearcoat:.18});
@@ -1196,7 +1248,7 @@ export function addCostaRicaScenery(THREE, world, def, points, tangents, normals
     sign('PARQUE EÓLICO LOS SANTOS',Math.floor(N*.07),1,18);
     sign('COOPESANTOS',Math.floor(N*.15),-1,18);
     sign('CASA MATA · LA PAZ',Math.floor(N*.23),1,19);
-    sign('RUTA 2 · CERRO DE LA MUERTE',Math.floor(N*.08),1,23);
+    sign('RUTA 2 · CERRO DE LA MUERTE',Math.floor(N*.10),1,23);
     sign('HACIA PÉREZ ZELEDÓN',Math.floor(N*.55),-1,23);
     sign('PÁRAMO · ALTA MONTAÑA',Math.floor(N*.27),1,24);
     sign('FAUNA SILVESTRE',Math.floor(N*.77),-1,24);

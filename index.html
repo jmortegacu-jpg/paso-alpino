@@ -258,6 +258,19 @@ summary{cursor:pointer;font-weight:600;font-size:13px;letter-spacing:.12em;text-
 .note.lic{font-size:12px;line-height:1.45;max-width:46ch}.note.lic a,.credits .note a{color:var(--amber)}
 #installSheet{background:rgba(8,12,18,.84)}
 .card.inst{max-width:480px}
+/* portada: el auto corre en la pista elegida y los textos van abajo */
+#intro{flex-direction:column;align-items:center;gap:20px;background:linear-gradient(180deg,rgba(8,12,18,.3),transparent 20%,transparent 45%,rgba(8,12,18,.86) 92%)}
+#intro>.card{margin:0 auto;flex:none}
+.portada{width:100%;max-width:980px;flex:none;box-sizing:border-box;min-height:calc(100vh - 40px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));min-height:calc(100dvh - 40px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:12px;text-shadow:0 1px 10px rgba(0,0,0,.65)}
+.portada h1{margin:0;font-family:var(--f-num);font-weight:800;line-height:.88;letter-spacing:.01em;text-transform:uppercase;font-size:clamp(52px,11vw,92px)}
+.portada .headrow{width:100%}.portada .primary,.portada .ghost{text-shadow:none}.portada .ghost{background:rgba(12,18,26,.62)}
+.pvpista{background:none;border:0;padding:6px 0;min-height:44px;color:inherit;font-family:var(--f-ui);text-align:left;cursor:pointer;text-shadow:inherit}
+.pvpista b{display:block;font-family:var(--f-num);font-size:22px;letter-spacing:.02em}.pvpista span{font-size:15px;color:#dbe3e9}
+.pvmas{background:none;border:0;min-height:44px;padding:0;color:#dbe3e9;font:600 15px var(--f-ui);cursor:pointer;text-shadow:inherit}
+.portada .reto{width:100%;max-width:560px;box-sizing:border-box;text-shadow:none;background:var(--glass-strong)}
+@media (max-width:560px){#portada #go{flex:1}}
+@media (max-height:460px){.portada{gap:6px}.portada h1{font-size:52px}}
+body:has(#intro:not([hidden])) :is(#lap,#cluster,#menu,#touch){visibility:hidden}
 /* garage and credits */
 body.ingarage #lap,body.ingarage #cluster,body.ingarage #menu,body.ingarage #touch{display:none}
 .rkcar{font-family:var(--f-ui);font-size:12px;color:var(--muted);letter-spacing:.02em}
@@ -428,9 +441,10 @@ select.field option{color:#111}
 
 <!-- main menu -->
 <div id="intro" class="sheet">
-  <div class="card glass">
-    <div class="eyebrow">Carreras de montaña · Superdeportivo Aurora V12</div>
+  <div class="portada" id="portada">
+    <div class="eyebrow">Carreras en Costa Rica</div>
     <h1>Paso Alpino</h1>
+    <button class="pvpista" id="pvPista" type="button" title="Cambiar de pista"><b id="pvNombre"></b><span id="pvDesc"></span></button>
     <div class="headrow">
       <button class="primary" id="resume" type="button" hidden>Continuar</button>
       <button class="primary" id="go" type="button" disabled>Arrancar</button>
@@ -445,6 +459,9 @@ select.field option{color:#111}
       <div class="retotxt"><span class="label">Reto recibido</span><p id="retoTxt"></p></div>
       <div class="actions"><button class="primary" id="retoGo" type="button">Aceptar reto</button><button class="linkbtn" id="retoX" type="button">Quitar</button></div>
     </div>
+    <button class="pvmas" id="pvMas" type="button">Auto, pista y opciones <span aria-hidden="true">↓</span></button>
+  </div>
+  <div class="card glass">
     <div class="reto daily" id="dailyBox" hidden>
       <div class="retotxt"><span class="label">Reto del día<span class="dstreak" id="dStreak" hidden></span></span><p id="dailyTxt"></p><small class="dprize" id="dPrize"></small></div>
       <div class="actions"><button class="primary" id="dailyGo" type="button">Jugar</button></div>
@@ -2050,6 +2067,31 @@ function stepPlayer(dt){
     const k=Math.floor(state.s/trackLen);if(k>lap.done){lap.done=k;if(k>=1)completeLap();}}
   return{throttle,brakeLight:(brakeIn&&!state.drift&&v>1)||(mode==='done'&&v>1)};}
 
+/* ---------- portada: el auto recorre solo la pista elegida ---------- */
+const quieto=matchMedia('(prefers-reduced-motion: reduce)');let vitT=0,vitrina=false,pvT=0;
+const enPortada=()=>mode==='menu'&&!paused&&!gOpen&&!$('intro').hidden&&$('intro').scrollTop<innerHeight*.7;
+function stepVitrina(dt){
+  const meta=quieto.matches?0:22;state.v+=(meta-state.v)*(1-Math.exp(-dt*.9));
+  let tp=((state.tp+state.v*dt)%trackLen+trackLen)%trackLen;const u=tp/segLen,i=Math.floor(u)%N,f=u-Math.floor(u),j=(i+1)%N,p=pts[i],q=pts[j];
+  state.tp=tp;state.s=tp;state.idx=i;state.lat+=(-4.2-state.lat)*(1-Math.exp(-dt*.8));state.ang=0;state.drift=false;state.boostT=0;
+  const sx=lerp(S[i].x,S[j].x,f),sz=lerp(S[i].z,S[j].z,f),yaw=Math.atan2(lerp(T[i].x,T[j].x,f),lerp(T[i].z,T[j].z,f));
+  state.x=lerp(p.x,q.x,f)+sx*state.lat;state.z=lerp(p.z,q.z,f)+sz*state.lat;state.y=lerp(p.y,q.y,f)+.02;
+  const dy=Math.atan2(Math.sin(yaw-state.yaw),Math.cos(yaw-state.yaw));state.yaw=yaw;
+  state.yr=dt>0?lerp(state.yr||0,clamp(dy/dt,-1,1),clamp(dt*4,0,1)):0;state.steer=lerp(state.steer,clamp(-state.yr*1.6,-1,1),clamp(dt*4,0,1));
+  state.pitch=lerp(state.pitch,-Math.atan((q.y-p.y)/Math.max(.01,segLen)),clamp(dt*6,0,1));
+  return{throttle:0,brakeLight:false};}
+function camVitrina(dt){
+  vitT+=dt;const tall=camera.aspect<.85,a=state.yaw+Math.PI+(quieto.matches?.7:.35+Math.sin(vitT*.2)*1.55),R=(tall?8.8:7.1)+(tall?2.9:.5)*Math.abs(Math.sin(a-state.yaw));
+  camera.position.set(state.x+Math.sin(a)*R,state.y+1.45,state.z+Math.cos(a)*R);
+  const cx=Math.cos(a),cz=-Math.sin(a),k=tall?0:-2.5;// en horizontal el auto queda a la derecha de los textos
+  camera.lookAt(state.x+cx*k,state.y+(tall?-.75:.25),state.z+cz*k);return tall?50:46;}
+function renderPortada(){const d=allTracks().find(t=>t.id===cfg.track)||PRESETS[0];$('pvNombre').textContent=d.name;$('pvDesc').textContent=d.custom?'Pista propia':d.desc;}
+// al volver a la portada con otra pista elegida, se prepara esa pista (y así la carrera arranca de una vez)
+function pistaPortada(dt){const d=allTracks().find(t=>t.id===cfg.track)||PRESETS[0];if(builtId===d.id+'|'+quality){pvT=0;return;}
+  if(!pvT)$('pvDesc').textContent='Preparando esta pista…';pvT+=dt;if(pvT<.45)return;pvT=0;buildWorld(d);placeOnRoad(6,-4.2);state.v=quieto.matches?0:12;camInit=false;renderPortada();clock.getDelta();}
+$('pvPista').addEventListener('click',()=>$('trackList').scrollIntoView({behavior:quieto.matches?'auto':'smooth',block:'center'}));
+$('pvMas').addEventListener('click',()=>document.querySelector('#intro>.card').scrollIntoView({behavior:quieto.matches?'auto':'smooth',block:'start'}));
+
 /* ---------- rivals ---------- */
 function stepRivals(dt){
   if(mode!=='race'&&mode!=='done')return;const d=duel?{nitro:true}:DIFFS[DK()],all=[me,...active];
@@ -2165,7 +2207,8 @@ const camPos=new THREE.Vector3(),camLook=new THREE.Vector3();let camInit=false;
 function updateCamera(dt){
   const fwd=new THREE.Vector3(Math.sin(state.yaw),0,Math.cos(state.yaw)),cp=new THREE.Vector3(state.x,state.y,state.z);let fov=60;
   const tall=camera.aspect<.85,boost=state.boostT>0;
-  if(camMode===0){const want=cp.clone().addScaledVector(fwd,tall?-10.5:-8.4).add(new THREE.Vector3(0,tall?3.5:2.9,0));
+  if(vitrina){fov=camVitrina(dt);camInit=false;}
+  else if(camMode===0){const want=cp.clone().addScaledVector(fwd,tall?-10.5:-8.4).add(new THREE.Vector3(0,tall?3.5:2.9,0));
     if(!camInit){camPos.copy(want);camLook.copy(cp);camInit=true;}
     camPos.lerp(want,1-Math.exp(-dt*6.5));camLook.lerp(cp.clone().addScaledVector(fwd,5).add(new THREE.Vector3(0,1.05,0)),1-Math.exp(-dt*12));
     camera.position.copy(camPos);camera.lookAt(camLook);fov=(tall?66:58)+Math.abs(state.v)*3.6*.045+(boost?10:0);}
@@ -2194,7 +2237,9 @@ function frame(){
     if(goT>0){goT-=dt;if(goT<=0&&mode==='race'){$('count').hidden=true;showStartTip();}}// the tip waits until «¡YA!» is gone so both never overlap
     if(mode==='race'||mode==='done')raceClock+=dt;
     const sub=Math.max(1,Math.ceil(realDt/.033)),h=realDt/sub;let out={throttle:0,brakeLight:false};
-    if(!paused)for(let k=0;k<sub;k++){out=stepPlayer(h);stepRivals(h);collide();raceEvents(h);}
+    const pv=enPortada();if(pv!==vitrina){vitrina=pv;camInit=false;if(!pv&&mode==='menu'&&!paused)state.v=0;}
+    if(pv){pistaPortada(realDt);out=stepVitrina(Math.min(realDt,.1));}
+    else if(!paused)for(let k=0;k<sub;k++){out=stepPlayer(h);stepRivals(h);collide();raceEvents(h);}
     bumpCD-=dt;
     {const g=pad();const n=!!g&&(btnV(g,0)>.5||btnV(g,5)>.5),m=!!g&&btnV(g,9)>.5;if(n&&!padPrev.n)fireNitro();if(m&&!padPrev.m)menuPress();padPrev={n,m};}
     const boosting=state.boostT>0;
@@ -2220,7 +2265,9 @@ function frame(){
     sun.position.set(state.x,state.y,state.z).addScaledVector(sunDir,160);sun.target.position.set(state.x,state.y,state.z);
     updateCamera(dt);
     if(CW.lights){const yw=state.yaw+state.ang*.5,fx=Math.sin(yw),fz=Math.cos(yw);headL.position.set(state.x+fx*1.7,state.y+.9,state.z+fz*1.7);
-      headL.target.position.set(state.x+fx*42,state.y-2,state.z+fz*42);headL.intensity=CW.lights*(gOpen?0:420);}else if(headL.intensity)headL.intensity=0;
+      headL.target.position.set(state.x+fx*42,state.y-2,state.z+fz*42);headL.intensity=CW.lights*(gOpen?0:420);
+      if(vitrina){const dx=camera.position.x-state.x,dz=camera.position.z-state.z;// de noche, en la portada, un reflector ilumina el auto
+        headL.position.set(state.x+dx*.9+dz*.5,state.y+6,state.z+dz*.9-dx*.5);headL.target.position.set(state.x,state.y+.4,state.z);headL.intensity=CW.lights*300;}}else if(headL.intensity)headL.intensity=0;
     if(rain.visible){const u=rain.material.uniforms;u.uT.value=clock.elapsedTime%600;u.uC.value.copy(camera.position);}
     // HUD
     const kmh=state.v*3.6,gi=gearInfo(kmh);
@@ -2249,7 +2296,7 @@ function frame(){
   }
   frameN++;
   // in the menu the scene is only a backdrop: drawing every other frame saves battery
-  if(mode==='menu'&&!gOpen&&frameN&1){requestAnimationFrame(frame);return;}
+  if(mode==='menu'&&!gOpen&&!vitrina&&frameN&1){requestAnimationFrame(frame);return;}
   renderer.render(scene,camera);requestAnimationFrame(frame);}
 function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();smokeMat.uniforms.uPR.value=renderer.getPixelRatio();sizeMap();}
 addEventListener('resize',resize);
@@ -2286,7 +2333,7 @@ function renderTrackList(){const box=$('trackList');box.textContent='';const lis
       }
       cfg.track=def.id;saveCfg();
       if(mode==='menu'&&!paused&&wxKey!==(cfg.wx||'tarde'))applyWeather(cfg.wx||'tarde');
-      renderTrackList();renderWx();renderWR();};
+      renderPortada();renderTrackList();renderWx();renderWR();};
     b.addEventListener('click',pick);b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();}});
     box.appendChild(b);requestAnimationFrame(()=>drawPreview(cv,def,def.id===cfg.track));});
   const add=document.createElement('button');add.type='button';add.className='tcard add';add.innerHTML='<span>+</span>Crear pista';add.addEventListener('click',openEditor);box.appendChild(add);
@@ -2306,7 +2353,7 @@ function renderSwatches(){const box=$('swatches');box.textContent='';const ts=to
     b.addEventListener('click',()=>{if(locked){toast('Consiga '+col.stars+' estrellas en total para desbloquear «'+col.n+'». Lleva '+ts+'.');return;}cfg.carPaint[carModel.id]=i;applyPaint();saveCfg();renderSwatches();});box.appendChild(b);});
   $('colorName').textContent=cur>=0?COLORS[cur].n:'Color original';}
 function renderQuality(){segControl('qSeg',Object.entries(QUAL).map(([k,q])=>[k,q.name]),quality,k=>{quality=k;cfg.quality=k;dyn=1;applyPR();applyShadows();resize();saveCfg();setHdQuality();renderQuality();});}
-function renderMenu(){renderDaily();renderWx();renderChallenge();renderWR();renderTrackList();renderLaps();renderDiff();renderSwatches();renderGas();renderQuality();renderCarPick();}
+function renderMenu(){renderPortada();renderDaily();renderWx();renderChallenge();renderWR();renderTrackList();renderLaps();renderDiff();renderSwatches();renderGas();renderQuality();renderCarPick();}
 /* ---------- garage: credits, buying cars and duels ----------
    Every race pays credits (place, difficulty and length, plus drifts, overtakes, clean laps and records).
    Three cars are bought with credits; the other three are won by beating a track's boss in a one-on-one duel. */
@@ -2955,7 +3002,7 @@ $('creditsClose').addEventListener('click',()=>{$('credits').hidden=true;$('intr
 /* ---------- hosted website: live visitor count and "new version" notice ----------
    Active only when this file is served from its own site (Netlify), never inside Claude or from a local file.
    The site's function /api/visita counts visits and who has the game open; version.json changes on every publish. */
-const BUILD='20261129-hiperrealista';
+const BUILD='20261227-portada-rotulos';
 const GOAT='pasoalpino';   // GoatCounter code of the owner's account (the part before .goatcounter.com); empty = off
 const hosted=!inArtifact&&/^https?:$/.test(location.protocol);
 let liveCount=null,updReady=false;
@@ -3170,7 +3217,7 @@ function rotateTip(){if(!coarse||tips.rotate||innerHeight<=innerWidth)return;tip
 renderMenu();setLapHUD();
 resize();requestAnimationFrame(frame);
 setTimeout(()=>setHdQuality(),850);
-setTimeout(()=>{const def=allTracks().find(t=>t.id===cfg.track)||PRESETS[0];applyWeather(cfg.wx||'tarde');buildWorld(def);placeOnRoad(6,-5);
+setTimeout(()=>{const def=allTracks().find(t=>t.id===cfg.track)||PRESETS[0];applyWeather(cfg.wx||'tarde');buildWorld(def);placeOnRoad(6,-4.2);
   $('loading').hidden=true;$('go').disabled=false;$('go').focus();if(net.pendingOpen)openOnline();},30);
 </script>
 
