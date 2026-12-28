@@ -717,6 +717,9 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 import { buildFutureChassis, syncFuturePaint, updateFutureCockpit } from './graphics/future-chassis.js';
 import { addCostaRicaScenery } from './graphics/costa-rica-tracks.js';
 import { hojasMat, copaGeo } from './graphics/naturaleza.js';
+import { vestirCorcovado } from './graphics/corcovado.js';
+// cada auto se viste con su carrocería: el Corcovado GT tiene la suya; los demás, la de GPT
+const vestir=(T,P,M,o)=>(M.id==='corcovado'?vestirCorcovado:buildFutureChassis)(T,P,M,o);
 
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -743,7 +746,7 @@ const PRESETS=[
   {id:'alpino',name:'Interamericana Norte · Ruta 1',desc:'De San José hacia Liberia, Guanacaste · circuito inspirado en la Ruta 1',theme:{cr:'ruta1',amp:.65,snow:2400,lake:false,trees:.55},
     ctrl:[0,140,-40,90,-130,30,160,-30,70,-110,100,-10].map((r,i)=>{const a=i/12*Math.PI*2,R=560+r;return[Math.cos(a)*R,Math.sin(a)*R*0.8,[0,10,22,30,24,12,4,14,28,18,8,2][i]];})},
   {id:'lago',name:'Ruta 27 · San José–Caldera',desc:'Autopista hacia el Pacífico Central · circuito inspirado',theme:{cr:'ruta27',amp:.48,snow:2400,lake:false,trees:.5},
-    ctrl:[[600,0,4],[520,260,6],[300,420,10],[0,470,14],[-260,380,10],[-420,420,8],[-640,200,6],[-620,-120,4],[-420,-380,8],[-100,-420,12],[120,-300,10],[360,-430,8],[580,-260,6]]},
+    ctrl:[[680,0,12],[625,175,15],[535,320,20],[390,405,26],[235,445,35],[65,480,46],[-120,440,58],[-285,370,72],[-435,275,82],[-565,105,69],[-620,-85,53],[-550,-260,39],[-390,-375,28],[-220,-430,21],[-35,-450,16],[150,-425,12],[355,-360,10],[525,-240,10],[645,-95,11]]},
   {id:'cumbre',name:'Cerro de la Muerte · Ruta 2',desc:'Interamericana Sur hacia Pérez Zeledón · montaña y bosque alto',theme:{cr:'ruta2',amp:1.35,snow:2400,lake:false,trees:.75},
     ctrl:[...Array(14)].map((_,i)=>{const a=i/14*Math.PI*2,R=380+[0,60,-50,70,-40,50,-60,40,70,-50,60,-30,50,-60][i];return[Math.cos(a)*R,Math.sin(a)*R,[0,12,26,40,52,58,50,38,30,22,30,20,10,4][i]];})},
   // Costa Rica Racing Pack — original closed-loop circuits inspired by real roads.
@@ -1678,6 +1681,23 @@ def({id:'cometa',name:'Cometa',kind:'Prototipo de carreras',paint:'#f2f3f5',zf:2
     P.box({size:[1.9,.025,.34],pos:[0,.07,2.4],mat:'carbon'}),P.box({size:[.22,.012,.16],pos:[.86,.3,2.32],rot:[0,.2,.25],mat:'carbon',mirror:true}),
     P.mirror({x:.8,y:.82,z:1.05,paintCap:true}),P.exhaust({pts:[[0,.6,-2.5]],r:.06,mat:'satin'})]});
 
+def({id:'corcovado',name:'Corcovado GT',kind:'Superdeportivo tico',paint:'#6b0f1f',zf:2.34,zr:-2.34,ymid:.5,
+  wheels:{zf:1.34,zr:-1.36,rf:.345,rr:.36,wf:.25,wr:.32,track:.85,gap:.05,style:'mesh',rim:'silver',caliper:'#c8202a'},
+  body:{
+    w:[[2.34,.80],[2.28,.90],[2.2,.97],[1.52,1.0],[.9,.97],[.2,.93],[-.6,.97],[-1.46,1.0],[-2.0,.99],[-2.35,.96],[-2.34,.94]],
+    yb:[[2.34,.12],[2.4,.08],[-2.2,.09],[-2.34,.24]],
+    yr:[[2.34,.15],[2.4,.17],[0,.22],[-2.2,.26],[-2.34,.32]],
+    ys:[[2.34,.30],[2.4,.44],[2.0,.60],[1.52,.66],[1.0,.6],[.3,.54],[-.6,.62],[-1.46,.74],[-2.0,.76],[-2.4,.72],[-2.34,.7]],
+    ye:[[2.34,.32],[2.4,.50],[2.0,.70],[1.52,.80],[1.1,.74],[.5,.64],[-.3,.70],[-1.46,.86],[-2.0,.88],[-2.4,.84],[-2.34,.80]],
+    yt:[[2.34,.24],[2.4,.30],[2.0,.38],[1.5,.46],[1.1,.54],[.8,.58],[-1.4,.74],[-2.0,.82],[-2.34,.80]],
+    xe:[[2.34,.6],[2.0,.62],[1.52,.66],[1.0,.72],[0,.78],[-1.46,.8],[-2.34,.8]],crown:[[2.34,-.02],[1.0,-.03],[0,.01],[-2.34,.01]]},
+  cabin:{z0:1.05,z1:-1.25,roof:'paint',
+    top:[[1.05,.80],[.85,.84],[.6,.98],[.3,1.12],[0,1.17],[-.4,1.15],[-.8,1.10],[-1.25,1.02]],
+    wb:[[1.05,.5],[.5,.58],[0,.6],[-.6,.58],[-1.25,.42]],wt:[[1.05,.34],[.5,.42],[0,.44],[-.6,.42],[-1.25,.3]]},
+  windows:windows({ws:.05,rw:-.62,ab:.86,at:0,cb:-.78,ct:-.55,vt:.3}),
+  interior:{x:.33,y:.5,z:-.1},exhausts:[[.18,.475,-2.36],[-.18,.475,-2.36]],
+  decals:[],parts:[]});
+
 //@@MODELS@@
 
 const byId=id=>MODELS.find(m=>m.id===id)||MODELS[0];
@@ -1783,13 +1803,14 @@ const SPECS={
   relampago:{top:86,acc:19.5,exp:1.25,grip:20.5,gripV:.24,dgrip:28,steer:.66,brake:31,wall:2.5,driftV:21,driftS:.45,driftN:.16,regen:.022,boostT:2.2,boostTop:102,boostAcc:14,roll:.7, pitch:.8,  ai:.99,  gears:null,box:'EV',voice:'ev'},
   volcan:   {top:91,acc:14.8,exp:.95,grip:17.5,gripV:.22,dgrip:31,steer:.62,brake:28,wall:2.4,driftV:18,driftS:.4, driftN:.3, regen:0,   boostT:2.4,boostTop:108,boostAcc:13,roll:1.3, pitch:1.4, ai:1,    gears:[70,115,160,210,260,340],box:'MAN 6',voice:'v8'},
   quetzal:  {top:95,acc:13.6,exp:.85,grip:19.5,gripV:.25,dgrip:28,steer:.62,brake:31,wall:2.6,driftV:21,driftS:.45,driftN:.2, regen:0,   boostT:3.0,boostTop:113,boostAcc:14,roll:.9, pitch:1,   ai:1.02, gears:[60,100,140,180,220,265,310,360],box:'AUT 8',voice:'v8t'},
+  corcovado:{top:94,acc:15.2,exp:.88,grip:21.5,gripV:.26,dgrip:28,steer:.65,brake:32,wall:2.6,driftV:21,driftS:.44,driftN:.2, regen:0,   boostT:2.4,boostTop:110,boostAcc:14,roll:.7, pitch:.9,  ai:1.01, gears:[66,108,152,198,246,295,350],box:'DCT 7',voice:'v12'},
   cometa:   {top:98,acc:14.8,exp:.85,grip:22,  gripV:.3, dgrip:25,steer:.62,brake:35,wall:2.9,driftV:23,driftS:.5, driftN:.18,regen:0,   boostT:2.3,boostTop:114,boostAcc:14,roll:.4, pitch:.6,  ai:1.035,gears:[80,130,175,220,270,330],box:'SEC 6',voice:'race'}};
 let P=null,car=null,body=null,wheels=null,tailMat=null,wheelSt=null,carModel=CARS[0],spec=SPECS.aurora,voiceDirty=true;
 function setPlayerCar(id){const M=carById(id);if(P&&carModel===M)return;removeHdCar();const old=P&&P.root;
   P=kit.build(M.id,paint,true);
   // Unique original fully modeled body, lights, cockpit and wheel-arch geometry.
   // The original wheel pivots and car physics are preserved exactly.
-  buildFutureChassis(THREE,P,M,{high:quality==='alta'||quality==='cine',player:true,paint});
+  vestir(THREE,P,M,{high:quality==='alta'||quality==='cine',player:true,paint});
   scene.add(P.root);if(old){P.root.position.copy(old.position);P.root.rotation.copy(old.rotation);scene.remove(old);}
   car=P.root;body=P.body;wheels=P.wheels;tailMat=P.tailMat;wheelSt=P.wheelSt;carModel=M;spec=SPECS[M.id]||SPECS.aurora;voiceDirty=true;
   applyPaint();const gl=document.querySelector('.gearbox .label');if(gl)gl.textContent=spec.box;
@@ -1800,7 +1821,7 @@ const rivals=RIVALS.map(d=>({...d,mat:new THREE.MeshPhysicalMaterial({color:d.c,
 // give a rival or another player a car model (shapes are shared between cars, so switching is quick)
 function setCarModel(o,id){const M=carById(id);if(o.car&&o.modelId===M.id)return o.car;const was=!!(o.car&&o.car.root.visible);
   if(o.car)scene.remove(o.car.root);o.car=kit.build(M.id,o.mat,false);
-  buildFutureChassis(THREE,o.car,M,{high:false,paint:o.mat});
+  vestir(THREE,o.car,M,{high:false,paint:o.mat});
   o.modelId=M.id;o.spec=SPECS[M.id]||SPECS.aurora;scene.add(o.car.root);o.car.root.visible=was;
   if(o.label){o.car.root.add(o.label);o.label.position.y=M.top+.85;}return o.car;}
 rivals.forEach((r,k)=>setCarModel(r,CARS[(k+1)%CARS.length].id));
@@ -1864,7 +1885,7 @@ const camNames=['Persecución','Cabina','Órbita'];
 let lap={n:1,t:0,total:0,list:[],done:-1};
 let raceDef=null,bestLap=null,alertT=0,alertMsg='';
 const keys={};let touch={l:0,r:0,g:0,b:0};let gyro={on:false,got:false,val:0};
-const bestKey=id=>'paso-alpino-mejor-'+id;
+const bestKey=id=>'paso-alpino-mejor-'+(id==='lago'?'lago27b':id);// la Ruta 27 cambió de trazado: marca nueva
 const ord=n=>n+'.º';
 
 /* ---------- input ---------- */
@@ -2383,6 +2404,7 @@ const CARINFO={
   relampago:{s:[7,10,7,5,8],price:4000,t:'Eléctrico: arranque instantáneo y el nitro se recarga solo. Pierde fuerza arriba.'},
   volcan:{s:[8,8,5,9,7],duel:{track:'alpino',boss:'Brasa',need:'normal',skill:1.0},t:'Muscle car: mucha potencia y derrapes largos que llenan el nitro. Poco agarre.'},
   quetzal:{s:[9,7,7,6,9],duel:{track:'lago',boss:'Neblina',need:'normal',skill:1.02},t:'Gran turismo: velocidad máxima muy alta y nitro más largo. Pesado en curvas cerradas.'},
+  corcovado:{s:[9,8,8,6,7],price:3000,t:'Superdeportivo tico: rápido y muy estable, con reflejos de lujo. Pide frenar antes en curvas cerradas.'},
   cometa:{s:[10,8,8,5,8],duel:{track:'cumbre',boss:'Cénit',need:'dificil',skill:1.045},t:'Prototipo de carreras: el más rápido del juego, pero exige manos firmes.'}};
 const STAT_NAMES=['Velocidad','Aceleración','Agarre','Derrape','Nitro'];
 const nf=n=>Math.round(n).toLocaleString('es-CR');
@@ -3021,7 +3043,7 @@ $('creditsClose').addEventListener('click',()=>{$('credits').hidden=true;$('intr
 /* ---------- hosted website: live visitor count and "new version" notice ----------
    Active only when this file is served from its own site (Netlify), never inside Claude or from a local file.
    The site's function /api/visita counts visits and who has the game open; version.json changes on every publish. */
-const BUILD='20261227-portada-rotulos';
+const BUILD='20261227-corcovado';
 const GOAT='pasoalpino';   // GoatCounter code of the owner's account (the part before .goatcounter.com); empty = off
 const hosted=!inArtifact&&/^https?:$/.test(location.protocol);
 let liveCount=null,updReady=false;

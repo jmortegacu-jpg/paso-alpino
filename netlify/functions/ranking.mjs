@@ -4,8 +4,9 @@
 // Solo pistas del juego (no pistas propias). Se descartan tiempos imposibles (más de 100 m/s de promedio).
 import { getStore } from "@netlify/blobs";
 
-const AUTOS = ["aurora", "colibri", "danta", "relampago", "volcan", "quetzal", "cometa"];
-const LARGO = { alpino: 3722, lago: 3693, cumbre: 2803 };   // metros por vuelta
+const AUTOS = ["aurora", "colibri", "danta", "relampago", "volcan", "quetzal", "corcovado", "cometa"];
+const LARGO = { alpino: 3722, lago: 3485, cumbre: 2803 };   // metros por vuelta
+const CLAVE = { lago: "lago27b" };   // la Ruta 27 cambió de trazado: tabla nueva, la anterior se conserva
 const VUELTAS = [1, 2, 3, 5, 10];
 const MAX_LISTA = 200;
 const json = (o, status = 200) => new Response(JSON.stringify(o), {
@@ -18,7 +19,7 @@ export async function handle(req, store) {
   if (req.method === "GET") {
     const p = url.searchParams.get("pista"), v = Number(url.searchParams.get("vueltas"));
     if (!LARGO[p] || !VUELTAS.includes(v)) return json({ ok: false }, 400);
-    const lista = (await store.get(`rank-${p}-${v}`, { type: "json" })) || [];
+    const lista = (await store.get(`rank-${CLAVE[p] || p}-${v}`, { type: "json" })) || [];
     return json({ ok: true, top: lista.slice(0, 10).map(publico), total: lista.length });
   }
   if (req.method === "POST") {
@@ -31,7 +32,7 @@ export async function handle(req, store) {
     if (t < minimo || t > 60 * 60 * 1000) return json({ ok: false, motivo: "tiempo no válido" }, 400);
     const color = typeof b.c === "string" && /^#[0-9a-f]{6}$/i.test(b.c) ? b.c : "#8a929b";
     const auto = AUTOS.includes(b.a) ? b.a : "aurora";                // con qué auto se hizo el tiempo
-    const clave = `rank-${p}-${v}`;
+    const clave = `rank-${CLAVE[p] || p}-${v}`;
     const lista = (await store.get(clave, { type: "json" })) || [];
     const i = lista.findIndex(e => e.id === id);
     let mejoro = false;
